@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "assets": {
+    "granite_block": {
+      "type": "mesh",
+      "fallback": "procedural",
+      "material": "granite"
+    },
+    "weathered_plank": {
+      "type": "mesh",
+      "fallback": "procedural",
+      "material": "weathered_wood"
+    },
+    "menhir_monolith": {
+      "type": "mesh",
+      "fallback": "procedural",
+      "material": "granite"
+    },
+    "harbor_bollard": {
+      "type": "mesh",
+      "fallback": "procedural",
+      "material": "granite"
+    },
+    "harbor_lantern_post": {
+      "type": "mesh",
+      "fallback": "procedural",
+      "material": "weathered_wood"
+    },
+    "cairn_marker": {
+      "type": "mesh",
+      "fallback": "procedural",
+      "material": "granite"
+    },
+    "audio_footstep_stone": {
+      "type": "audio",
+      "fallback": "procedural"
+    },
+    "audio_footstep_wood": {
+      "type": "audio",
+      "fallback": "procedural"
+    },
+    "audio_footstep_grass": {
+      "type": "audio",
+      "fallback": "procedural"
+    },
+    "audio_footstep_sand": {
+      "type": "audio",
+      "fallback": "procedural"
+    },
+    "audio_footstep_mud": {
+      "type": "audio",
+      "fallback": "procedural"
+    }
+  }
+}

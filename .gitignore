@@ -1,0 +1,9 @@
+node_modules
+dist
+.vite
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+test-results
+playwright-report

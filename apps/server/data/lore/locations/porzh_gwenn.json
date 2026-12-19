@@ -1,0 +1,35 @@
+{
+  "region": "Cap Sizun — Baie de Douarnenez",
+  "settlement": "Porzh-Gwenn",
+  "era": "Fin XIVe - début XVe siècle",
+  "pois": {
+    "dock": {
+      "id": "dock",
+      "name": "Quai de Porzh-Gwenn",
+      "coords": { "x": 0, "z": 0 },
+      "description": "Un quai de granit taillé prolongé d'un platelage de chêne noirci par le sel. La barque de Yannig ar Bleiz y tire sur sa chaîne de fer.",
+      "atmosphere": "Odeur de goudron de pin, de goémon humide et de saumure."
+    },
+    "chapel": {
+      "id": "chapel",
+      "name": "Chapelle Saint-Tugen & Mégalithes",
+      "coords": { "x": -55, "z": -45 },
+      "description": "Une chapelle de pierre grise sans toiture perchée sur le cap, ceinturée d'un cercle de menhirs et d'une stèle gravée de runes antérieures au latin.",
+      "atmosphere": "Vent coupant dans les ajoncs, murmure de prières anciennes et odeur de bruyère."
+    },
+    "cove": {
+      "id": "cove",
+      "name": "Crique des Contrebandiers",
+      "coords": { "x": 58, "z": -18 },
+      "description": "Une anse encaissée à l'est du havre où le ressac dépose des épaves et où un coffre ferré gît sous les roches surplombantes.",
+      "atmosphere": "Écume sourde, galets roulés et traces de pas dans la vase sombre."
+    },
+    "isle": {
+      "id": "isle",
+      "name": "Îlot de la Cloche",
+      "coords": { "x": -35, "z": 135 },
+      "description": "Un éperon basaltique battu par les courants de la baie, abritant un autel semi-immergé où repose la Relique d'Ys.",
+      "atmosphere": "Glas d'airain dans la brume, embruns glacés et chants de courants."
+    }
+  }
+}
