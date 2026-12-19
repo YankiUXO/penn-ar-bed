@@ -86,6 +86,10 @@ export interface AudioListenerLike {
   ): void;
 }
 
+export interface ConvolverNodeLike extends AudioNodeLike {
+  buffer: AudioBufferLike | null;
+}
+
 export interface AudioContextLike {
   readonly state: AudioContextState | string;
   readonly currentTime: number;
@@ -98,6 +102,7 @@ export interface AudioContextLike {
   createOscillator(): OscillatorNodeLike;
   createBufferSource(): AudioBufferSourceNodeLike;
   createBuffer(numberOfChannels: number, length: number, sampleRate: number): AudioBufferLike;
+  createConvolver?(): ConvolverNodeLike;
   decodeAudioData?(audioData: ArrayBuffer): Promise<AudioBufferLike>;
   resume(): Promise<void>;
   close(): Promise<void>;
@@ -150,10 +155,47 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+function createStereoReverbImpulse(
+  ctx: AudioContextLike,
+  durationSec = 2.6,
+  decayPower = 2.8
+): AudioBufferLike {
+  const sampleRate = Math.max(8000, ctx.sampleRate || 44100);
+  const length = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(2, length, sampleRate);
+
+  let seed = 918273645;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1;
+  };
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i++) {
+      const progress = i / length;
+      const env = Math.pow(1 - progress, decayPower);
+      // Soft high-frequency air absorption as the reverb tail decays
+      const alpha = 0.35 * (1 - progress * 0.72);
+      lp += alpha * (rand() - lp);
+      // Subtle pre-delay fade-in over first 18ms
+      const attack = Math.min(1, i / (sampleRate * 0.018));
+      data[i] = lp * env * attack * 0.65;
+    }
+  }
+  return buffer;
+}
+
 export class AudioEngine {
   private readonly contextFactory: AudioContextFactory;
   private ctx: AudioContextLike | null = null;
   private masterGain: GainNodeLike | null = null;
+  private reverbSend: GainNodeLike | null = null;
+  private reverbConvolver: ConvolverNodeLike | null = null;
+  private reverbReturn: GainNodeLike | null = null;
   private muted = false;
   private masterVolume = 0.85;
   private gestureDetach: (() => void) | null = null;
@@ -182,6 +224,10 @@ export class AudioEngine {
     return this.masterGain;
   }
 
+  getReverbSend(): GainNodeLike | null {
+    return this.reverbSend;
+  }
+
   getCurrentTime(): number {
     return this.ctx?.currentTime ?? 0;
   }
@@ -195,6 +241,25 @@ export class AudioEngine {
         this.ctx = created;
         this.masterGain = gain;
         this.applyMasterGain();
+
+        if (typeof created.createConvolver === 'function') {
+          try {
+            const send = created.createGain();
+            setAudioParamValue(send.gain, 1.0, created.currentTime);
+            const convolver = created.createConvolver();
+            convolver.buffer = createStereoReverbImpulse(created, 2.7, 2.75);
+            const wetReturn = created.createGain();
+            setAudioParamValue(wetReturn.gain, 0.38, created.currentTime);
+            send.connect(convolver);
+            convolver.connect(wetReturn);
+            wetReturn.connect(gain);
+            this.reverbSend = send;
+            this.reverbConvolver = convolver;
+            this.reverbReturn = wetReturn;
+          } catch {
+            this.reverbSend = null;
+          }
+        }
       } catch {
         return false;
       }
@@ -304,14 +369,18 @@ export class AudioEngine {
       this.gestureDetach = null;
     }
 
-    if (this.masterGain) {
+    for (const node of [this.reverbSend, this.reverbConvolver, this.reverbReturn, this.masterGain]) {
+      if (!node) continue;
       try {
-        this.masterGain.disconnect();
+        node.disconnect();
       } catch {
         // ignore disconnect errors during teardown
       }
-      this.masterGain = null;
     }
+    this.reverbSend = null;
+    this.reverbConvolver = null;
+    this.reverbReturn = null;
+    this.masterGain = null;
 
     if (this.ctx) {
       const ctxToClose = this.ctx;

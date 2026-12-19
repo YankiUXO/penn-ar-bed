@@ -16,17 +16,17 @@ const SEGMENTS_X = 180;
 const SEGMENTS_Z = 190;
 
 const WEATHER_FOG_DENSITY: Record<WeatherType, number> = {
-  clear: 0.004,
-  mist: 0.0125,
-  drizzle: 0.0155,
-  squall: 0.022
+  clear: 0.0032,
+  mist: 0.0095,
+  drizzle: 0.0115,
+  squall: 0.0165
 };
 
-const COLOR_DAY_CLEAR = new THREE.Color('#86a3b5');
-const COLOR_DAY_MIST = new THREE.Color('#7f9097');
-const COLOR_DAY_SQUALL = new THREE.Color('#475761');
-const COLOR_DUSK = new THREE.Color('#6f585d');
-const COLOR_NIGHT = new THREE.Color('#0c1318');
+const COLOR_DAY_CLEAR = new THREE.Color('#9cb4c2');
+const COLOR_DAY_MIST = new THREE.Color('#8c9da4');
+const COLOR_DAY_SQUALL = new THREE.Color('#4a5861');
+const COLOR_DUSK = new THREE.Color('#c97d5b');
+const COLOR_NIGHT = new THREE.Color('#13202c');
 const COLOR_SUN_MIDDAY = new THREE.Color('#fff1d6');
 const COLOR_SUN_LOW = new THREE.Color('#f7a96d');
 const COLOR_MOON = new THREE.Color('#7fa2c9');

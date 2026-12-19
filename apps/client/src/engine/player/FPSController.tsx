@@ -36,9 +36,12 @@ export function FPSController() {
   const bodyRef = useRef<RapierRigidBody>(null);
 
   const keysRef = useRef<Set<string>>(new Set());
-  const yawRef = useRef(0.35);
-  const pitchRef = useRef(-0.08);
+  // Spawn overlooking Porzh-Gwenn quay, moored boat, bay, and Isle of the Bell (+Z / +X)
+  const yawRef = useRef(Math.PI + 0.34);
+  const pitchRef = useRef(-0.07);
   const footstepDistRef = useRef(0);
+  const bobPhaseRef = useRef(0);
+  const bobAmpRef = useRef(0);
   const rayTimerRef = useRef(0);
   const lastSyncPosRef = useRef<[number, number, number]>([...PLAYER_SPAWN]);
   const prevBoatPoseRef = useRef<{ x: number; y: number; z: number; yaw: number } | null>(null);
@@ -306,8 +309,19 @@ export function FPSController() {
       }
     }
 
-    // 5. Camera sync & POI auto-discovery
-    camera.position.set(px, py + EYE_OFFSET_Y, pz);
+    // 5. Camera sync (with organic walk/sprint head-bob) & POI auto-discovery
+    const targetBobAmp = isMoving && isGrounded && !inWater ? (isSprinting ? 0.055 : 0.032) : 0;
+    bobAmpRef.current += (targetBobAmp - bobAmpRef.current) * Math.min(1, dt * 10);
+    if (bobAmpRef.current > 0.001) {
+      bobPhaseRef.current += dt * (isSprinting ? 11.2 : 7.8);
+    }
+    const bobY = Math.sin(bobPhaseRef.current * 2) * bobAmpRef.current;
+    const bobSide = Math.cos(bobPhaseRef.current) * bobAmpRef.current * 0.45;
+    camera.position.set(
+      px + rightVec.x * bobSide,
+      py + EYE_OFFSET_Y + bobY,
+      pz + rightVec.z * bobSide
+    );
 
     const lastPos = lastSyncPosRef.current;
     if (Math.hypot(px - lastPos[0], py - lastPos[1], pz - lastPos[2]) > 0.12) {

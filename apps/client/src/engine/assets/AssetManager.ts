@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export interface AssetManifestEntry {
   type: 'mesh' | 'audio' | 'texture';
   fallback: 'procedural';
-  material?: 'granite' | 'weathered_wood' | 'moor_grass' | 'wet_sand';
+  material?: 'granite' | 'cliff' | 'weathered_wood' | 'moor_grass' | 'wet_sand' | 'mud';
   url?: string;
 }
 
@@ -12,63 +12,66 @@ export interface AssetManifest {
   assets: Record<string, AssetManifestEntry>;
 }
 
+export type PbrTextureSetId =
+  | 'granite_wall'
+  | 'cliff_side'
+  | 'aerial_grass_rock'
+  | 'brown_planks_04'
+  | 'brown_mud_02'
+  | 'coast_sand_01';
+
+export interface LoadedPbrSet {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
+}
+
 const DEFAULT_MANIFEST: AssetManifest = {
-  version: 1,
+  version: 2,
   assets: {
     granite_block: { type: 'mesh', fallback: 'procedural', material: 'granite' },
     weathered_plank: { type: 'mesh', fallback: 'procedural', material: 'weathered_wood' },
-    menhir_monolith: { type: 'mesh', fallback: 'procedural', material: 'granite' },
+    menhir_monolith: { type: 'mesh', fallback: 'procedural', material: 'cliff' },
     harbor_bollard: { type: 'mesh', fallback: 'procedural', material: 'granite' },
     harbor_lantern_post: { type: 'mesh', fallback: 'procedural', material: 'weathered_wood' },
-    cairn_marker: { type: 'mesh', fallback: 'procedural', material: 'granite' }
+    cairn_marker: { type: 'mesh', fallback: 'procedural', material: 'cliff' }
   }
 };
 
-function createDeterministicNoise(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+export function getAssetUrl(relativePath: string): string {
+  const base = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+  const clean = relativePath.replace(/^\/+/, '');
+  return `${base}${clean}`;
 }
 
-function makeCanvasTexture(
-  size: number,
-  draw: (ctx: CanvasRenderingContext2D, size: number) => void,
-  repeatX = 1,
-  repeatY = 1,
-  isColor = true
-): THREE.Texture {
-  const isJsdom =
-    typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
-  if (typeof document !== 'undefined' && !isJsdom) {
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      draw(ctx, size);
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(repeatX, repeatY);
-      if (isColor) {
-        texture.colorSpace = THREE.SRGBColorSpace;
-      }
-      texture.needsUpdate = true;
-      return texture;
-    }
-  }
+function isBrowserRenderEnv(): boolean {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) return false;
+  return true;
+}
 
-  // Fallback for headless jsdom environments without 2D canvas support
-  const data = new Uint8Array([160, 160, 160, 255]);
-  const fallback = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
-  fallback.wrapS = THREE.RepeatWrapping;
-  fallback.wrapT = THREE.RepeatWrapping;
-  fallback.needsUpdate = true;
-  return fallback;
+function makeFallbackDataTexture(rgba: [number, number, number, number]): THREE.DataTexture {
+  const data = new Uint8Array(rgba);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function configureTexture(
+  tex: THREE.Texture,
+  repeatX: number,
+  repeatY: number,
+  isColor: boolean
+): THREE.Texture {
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 class AssetManagerImpl {
@@ -76,6 +79,15 @@ class AssetManagerImpl {
   private cachedManifest: AssetManifest | null = null;
   private materialCache = new Map<string, THREE.MeshStandardMaterial>();
   private geometryCache = new Map<string, THREE.BufferGeometry>();
+  private textureCache = new Map<string, THREE.Texture>();
+  private textureLoader: THREE.TextureLoader | null = null;
+
+  private getLoader(): THREE.TextureLoader {
+    if (!this.textureLoader) {
+      this.textureLoader = new THREE.TextureLoader();
+    }
+    return this.textureLoader;
+  }
 
   async loadManifest(url?: string): Promise<AssetManifest> {
     if (this.cachedManifest) {
@@ -85,8 +97,7 @@ class AssetManagerImpl {
       return this.manifestPromise;
     }
 
-    const base = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
-    const resolvedUrl = url ?? `${base}assets/manifest.json`;
+    const resolvedUrl = url ?? getAssetUrl('assets/manifest.json');
 
     this.manifestPromise = (async () => {
       try {
@@ -125,6 +136,45 @@ class AssetManagerImpl {
     );
   }
 
+  loadPbrTexture(
+    setId: PbrTextureSetId,
+    channel: 'diff' | 'nor' | 'rough',
+    repeatX = 2,
+    repeatY = 2
+  ): THREE.Texture {
+    const key = `${setId}:${channel}:${repeatX}:${repeatY}`;
+    const cached = this.textureCache.get(key);
+    if (cached) return cached;
+
+    const isColor = channel === 'diff';
+
+    if (!isBrowserRenderEnv()) {
+      const fallback =
+        channel === 'nor'
+          ? makeFallbackDataTexture([128, 128, 255, 255])
+          : channel === 'rough'
+            ? makeFallbackDataTexture([215, 215, 215, 255])
+            : makeFallbackDataTexture([150, 150, 150, 255]);
+      configureTexture(fallback, repeatX, repeatY, isColor);
+      this.textureCache.set(key, fallback);
+      return fallback;
+    }
+
+    const url = getAssetUrl(`assets/textures/${setId}/${channel}.jpg`);
+    const tex = this.getLoader().load(url);
+    configureTexture(tex, repeatX, repeatY, isColor);
+    this.textureCache.set(key, tex);
+    return tex;
+  }
+
+  loadPbrSet(setId: PbrTextureSetId, repeatX = 2, repeatY = 2): LoadedPbrSet {
+    return {
+      map: this.loadPbrTexture(setId, 'diff', repeatX, repeatY),
+      normalMap: this.loadPbrTexture(setId, 'nor', repeatX, repeatY),
+      roughnessMap: this.loadPbrTexture(setId, 'rough', repeatX, repeatY)
+    };
+  }
+
   createGraniteMaterial(options?: {
     repeat?: [number, number];
     tint?: string;
@@ -132,77 +182,51 @@ class AssetManagerImpl {
   }): THREE.MeshStandardMaterial {
     const rx = options?.repeat?.[0] ?? 2;
     const ry = options?.repeat?.[1] ?? 2;
-    const tint = options?.tint ?? '#ffffff';
+    const tint = options?.tint ?? '#d4d6d2';
     const key = options?.cacheKey ?? `granite:${rx}:${ry}:${tint}`;
 
     const cached = this.materialCache.get(key);
     if (cached) return cached;
 
-    const rand = createDeterministicNoise(1409);
-
-    const albedoMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#737673';
-        ctx.fillRect(0, 0, size, size);
-
-        // Coarse Breton granite mineral flecks & subtle ochre lichen patches
-        for (let i = 0; i < 4200; i++) {
-          const x = rand() * size;
-          const y = rand() * size;
-          const r = 0.8 + rand() * 2.4;
-          const roll = rand();
-          if (roll < 0.35) {
-            ctx.fillStyle = 'rgba(54, 58, 60, 0.55)';
-          } else if (roll < 0.72) {
-            ctx.fillStyle = 'rgba(148, 149, 144, 0.45)';
-          } else if (roll < 0.92) {
-            ctx.fillStyle = 'rgba(196, 190, 176, 0.35)';
-          } else {
-            ctx.fillStyle = 'rgba(138, 134, 82, 0.35)';
-          }
-          ctx.fillRect(x, y, r, r);
-        }
-
-        // Subtle stone mortar/fissure seams
-        ctx.strokeStyle = 'rgba(42, 44, 46, 0.35)';
-        ctx.lineWidth = 1.5;
-        for (let row = 0; row < 4; row++) {
-          const y = (row * size) / 4 + rand() * 6;
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(size, y + (rand() - 0.5) * 4);
-          ctx.stroke();
-        }
-      },
-      rx,
-      ry,
-      true
-    );
-
-    const bumpMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#808080';
-        ctx.fillRect(0, 0, size, size);
-        for (let i = 0; i < 3600; i++) {
-          const v = Math.floor(80 + rand() * 110);
-          ctx.fillStyle = `rgb(${v},${v},${v})`;
-          ctx.fillRect(rand() * size, rand() * size, 1 + rand() * 3, 1 + rand() * 3);
-        }
-      },
-      rx,
-      ry,
-      false
-    );
-
+    const maps = this.loadPbrSet('granite_wall', rx, ry);
     const mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(tint),
-      map: albedoMap,
-      bumpMap,
-      bumpScale: 0.04,
-      roughness: 0.88,
-      metalness: 0.04
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: maps.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.04,
+      envMapIntensity: 0.75
+    });
+
+    this.materialCache.set(key, mat);
+    return mat;
+  }
+
+  createCliffRockMaterial(options?: {
+    repeat?: [number, number];
+    tint?: string;
+    cacheKey?: string;
+  }): THREE.MeshStandardMaterial {
+    const rx = options?.repeat?.[0] ?? 2;
+    const ry = options?.repeat?.[1] ?? 2;
+    const tint = options?.tint ?? '#b8bebc';
+    const key = options?.cacheKey ?? `cliff:${rx}:${ry}:${tint}`;
+
+    const cached = this.materialCache.get(key);
+    if (cached) return cached;
+
+    const maps = this.loadPbrSet('cliff_side', rx, ry);
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(tint),
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: maps.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.05,
+      envMapIntensity: 0.85
     });
 
     this.materialCache.set(key, mat);
@@ -216,90 +240,22 @@ class AssetManagerImpl {
   }): THREE.MeshStandardMaterial {
     const rx = options?.repeat?.[0] ?? 2;
     const ry = options?.repeat?.[1] ?? 2;
-    const tint = options?.tint ?? '#ffffff';
+    const tint = options?.tint ?? '#ccb9a6';
     const key = options?.cacheKey ?? `wood:${rx}:${ry}:${tint}`;
 
     const cached = this.materialCache.get(key);
     if (cached) return cached;
 
-    const rand = createDeterministicNoise(7731);
-
-    const albedoMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#5f4b3a';
-        ctx.fillRect(0, 0, size, size);
-
-        // Longitudinal oak planks and salt-bleached grain
-        const planks = 6;
-        const plankH = size / planks;
-        for (let p = 0; p < planks; p++) {
-          const y0 = p * plankH;
-          const shade = Math.floor((rand() - 0.5) * 18);
-          ctx.fillStyle = `rgb(${94 + shade}, ${74 + shade}, ${57 + shade})`;
-          ctx.fillRect(0, y0, size, plankH - 1.5);
-
-          for (let g = 0; g < 35; g++) {
-            const gy = y0 + rand() * plankH;
-            ctx.strokeStyle =
-              rand() > 0.45 ? 'rgba(48, 36, 26, 0.35)' : 'rgba(145, 130, 112, 0.22)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(0, gy);
-            ctx.bezierCurveTo(
-              size * 0.33,
-              gy + (rand() - 0.5) * 4,
-              size * 0.66,
-              gy + (rand() - 0.5) * 4,
-              size,
-              gy
-            );
-            ctx.stroke();
-          }
-
-          // Plank gap seam
-          ctx.fillStyle = '#2d231a';
-          ctx.fillRect(0, y0 + plankH - 1.5, size, 1.5);
-        }
-      },
-      rx,
-      ry,
-      true
-    );
-
-    const bumpMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#888888';
-        ctx.fillRect(0, 0, size, size);
-        const planks = 6;
-        const plankH = size / planks;
-        for (let p = 0; p < planks; p++) {
-          const y0 = p * plankH;
-          for (let g = 0; g < 30; g++) {
-            const v = Math.floor(105 + rand() * 55);
-            ctx.strokeStyle = `rgb(${v},${v},${v})`;
-            ctx.beginPath();
-            ctx.moveTo(0, y0 + rand() * plankH);
-            ctx.lineTo(size, y0 + rand() * plankH);
-            ctx.stroke();
-          }
-          ctx.fillStyle = '#282828';
-          ctx.fillRect(0, y0 + plankH - 2, size, 2);
-        }
-      },
-      rx,
-      ry,
-      false
-    );
-
+    const maps = this.loadPbrSet('brown_planks_04', rx, ry);
     const mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(tint),
-      map: albedoMap,
-      bumpMap,
-      bumpScale: 0.03,
-      roughness: 0.84,
-      metalness: 0.03
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: maps.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.03,
+      envMapIntensity: 0.7
     });
 
     this.materialCache.set(key, mat);
@@ -311,55 +267,25 @@ class AssetManagerImpl {
     vertexColors?: boolean;
     cacheKey?: string;
   }): THREE.MeshStandardMaterial {
-    const rx = options?.repeat?.[0] ?? 18;
-    const ry = options?.repeat?.[1] ?? 18;
+    const rx = options?.repeat?.[0] ?? 28;
+    const ry = options?.repeat?.[1] ?? 32;
     const vertexColors = options?.vertexColors ?? true;
     const key = options?.cacheKey ?? `moor:${rx}:${ry}:${vertexColors}`;
 
     const cached = this.materialCache.get(key);
     if (cached) return cached;
 
-    const rand = createDeterministicNoise(9923);
-
-    const bumpMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#808080';
-        ctx.fillRect(0, 0, size, size);
-        for (let i = 0; i < 4500; i++) {
-          const v = Math.floor(70 + rand() * 120);
-          ctx.fillStyle = `rgb(${v},${v},${v})`;
-          ctx.fillRect(rand() * size, rand() * size, 1.5, 1.5 + rand() * 2);
-        }
-      },
-      rx,
-      ry,
-      false
-    );
-
-    const roughnessMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#d8d8d8';
-        ctx.fillRect(0, 0, size, size);
-        for (let i = 0; i < 2000; i++) {
-          const v = Math.floor(175 + rand() * 75);
-          ctx.fillStyle = `rgb(${v},${v},${v})`;
-          ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 3, 2 + rand() * 3);
-        }
-      },
-      rx,
-      ry,
-      false
-    );
-
+    const maps = this.loadPbrSet('aerial_grass_rock', rx, ry);
     const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#e6ece0'),
       vertexColors,
-      bumpMap,
-      bumpScale: 0.06,
-      roughnessMap,
-      roughness: 0.92,
-      metalness: 0.02
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: maps.roughnessMap,
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.65
     });
 
     this.materialCache.set(key, mat);
@@ -373,60 +299,61 @@ class AssetManagerImpl {
   }): THREE.MeshStandardMaterial {
     const rx = options?.repeat?.[0] ?? 4;
     const ry = options?.repeat?.[1] ?? 4;
-    const tint = options?.tint ?? '#b8a586';
+    const tint = options?.tint ?? '#d9cbb3';
     const key = options?.cacheKey ?? `wetsand:${rx}:${ry}:${tint}`;
 
     const cached = this.materialCache.get(key);
     if (cached) return cached;
 
-    const rand = createDeterministicNoise(3109);
-
-    const albedoMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#a39274';
-        ctx.fillRect(0, 0, size, size);
-        for (let i = 0; i < 5000; i++) {
-          const tone = rand() > 0.5 ? 'rgba(130, 114, 88, 0.4)' : 'rgba(186, 170, 140, 0.38)';
-          ctx.fillStyle = tone;
-          ctx.fillRect(rand() * size, rand() * size, 1 + rand() * 2, 1 + rand() * 2);
-        }
-      },
-      rx,
-      ry,
-      true
-    );
-
-    const bumpMap = makeCanvasTexture(
-      256,
-      (ctx, size) => {
-        ctx.fillStyle = '#808080';
-        ctx.fillRect(0, 0, size, size);
-        for (let i = 0; i < 3200; i++) {
-          const v = Math.floor(95 + rand() * 70);
-          ctx.fillStyle = `rgb(${v},${v},${v})`;
-          ctx.fillRect(rand() * size, rand() * size, 1.5, 1.5);
-        }
-      },
-      rx,
-      ry,
-      false
-    );
-
+    const maps = this.loadPbrSet('coast_sand_01', rx, ry);
     const mat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(tint),
-      map: albedoMap,
-      bumpMap,
-      bumpScale: 0.025,
-      roughness: 0.58,
-      metalness: 0.05
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: maps.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.06,
+      envMapIntensity: 0.95
     });
 
     this.materialCache.set(key, mat);
     return mat;
   }
 
-  private getOrCreateGeometry(key: string, factory: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  createMudMaterial(options?: {
+    repeat?: [number, number];
+    tint?: string;
+    cacheKey?: string;
+  }): THREE.MeshStandardMaterial {
+    const rx = options?.repeat?.[0] ?? 4;
+    const ry = options?.repeat?.[1] ?? 4;
+    const tint = options?.tint ?? '#baa894';
+    const key = options?.cacheKey ?? `mud:${rx}:${ry}:${tint}`;
+
+    const cached = this.materialCache.get(key);
+    if (cached) return cached;
+
+    const maps = this.loadPbrSet('brown_mud_02', rx, ry);
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(tint),
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: maps.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.05,
+      envMapIntensity: 0.9
+    });
+
+    this.materialCache.set(key, mat);
+    return mat;
+  }
+
+  private getOrCreateGeometry(
+    key: string,
+    factory: () => THREE.BufferGeometry
+  ): THREE.BufferGeometry {
     const existing = this.geometryCache.get(key);
     if (existing) return existing;
     const created = factory();
@@ -442,7 +369,7 @@ class AssetManagerImpl {
           g.translate(0, 1.9, 0);
           return g;
         });
-        const mesh = new THREE.Mesh(geom, this.createGraniteMaterial({ repeat: [1, 2] }));
+        const mesh = new THREE.Mesh(geom, this.createCliffRockMaterial({ repeat: [1, 2] }));
         mesh.name = assetId;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -456,7 +383,7 @@ class AssetManagerImpl {
         });
         const mesh = new THREE.Mesh(
           geom,
-          this.createGraniteMaterial({ repeat: [1, 1], tint: '#8b8f8c' })
+          this.createGraniteMaterial({ repeat: [1, 1], tint: '#b6bab7' })
         );
         mesh.name = assetId;
         mesh.castShadow = true;
@@ -479,7 +406,7 @@ class AssetManagerImpl {
           g.translate(0, 1.6, 0);
           return g;
         });
-        const mesh = new THREE.Mesh(geom, this.createWeatheredWoodMaterial({ tint: '#755c47' }));
+        const mesh = new THREE.Mesh(geom, this.createWeatheredWoodMaterial({ tint: '#967c63' }));
         mesh.name = assetId;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -491,7 +418,7 @@ class AssetManagerImpl {
           g.translate(0, 0.8, 0);
           return g;
         });
-        const mesh = new THREE.Mesh(geom, this.createGraniteMaterial({ repeat: [1, 1] }));
+        const mesh = new THREE.Mesh(geom, this.createCliffRockMaterial({ repeat: [1, 1] }));
         mesh.name = assetId;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
@@ -518,6 +445,10 @@ class AssetManagerImpl {
       mat.dispose();
     }
     this.materialCache.clear();
+    for (const tex of this.textureCache.values()) {
+      tex.dispose();
+    }
+    this.textureCache.clear();
     for (const geom of this.geometryCache.values()) {
       geom.dispose();
     }

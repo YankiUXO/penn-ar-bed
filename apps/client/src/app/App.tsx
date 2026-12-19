@@ -16,6 +16,7 @@ import { Foliage } from '../engine/environment/Foliage';
 import { Hamlet } from '../engine/environment/Hamlet';
 import { InteractiveProps, executePropInteraction } from '../engine/environment/InteractiveProps';
 import { Ocean } from '../engine/environment/Ocean';
+import { PostProcessing } from '../engine/environment/PostProcessing';
 import { Terrain } from '../engine/environment/Terrain';
 import { BoatController } from '../engine/maritime/BoatController';
 import { DockZone } from '../engine/maritime/DockZone';
@@ -192,11 +193,21 @@ export function App() {
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
-      <Canvas shadows camera={{ fov: 68, near: 0.1, far: 450 }}>
+      <Canvas
+        shadows="percentage"
+        dpr={[1, 2]}
+        gl={{
+          antialias: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.06
+        }}
+        camera={{ fov: 64, near: 0.15, far: 520 }}
+      >
         <Atmosphere />
         <Lantern />
         <SpellsVFX />
         <Ocean />
+        <PostProcessing />
         <AudioBridge
           onAudioReadyChange={setAudioInitialized}
           onVoicePortChange={setVoicePort}

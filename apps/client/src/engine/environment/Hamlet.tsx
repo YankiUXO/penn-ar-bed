@@ -1,44 +1,111 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { RigidBody } from '@react-three/rapier';
 import { POI_COORDS, QUAY_BOUNDS, getTerrainHeight } from '@penn-ar-bed/shared';
+import { useGameStore } from '../../state/gameStore';
 import { AssetManager } from '../assets/AssetManager';
+
+function ChimneySmoke({ origin }: { origin: [number, number, number] }) {
+  const puffsRef = useRef<Array<THREE.Mesh | null>>([]);
+  const mat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#cdd6da',
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false
+      }),
+    []
+  );
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const { wind } = useGameStore.getState().worldState;
+    const windRad = wind.directionRad;
+    const wx = Math.sin(windRad);
+    const wz = Math.cos(windRad);
+
+    for (let i = 0; i < 8; i++) {
+      const m = puffsRef.current[i];
+      if (!m) continue;
+      const cycle = (t * 0.22 + i / 8) % 1;
+      const rise = cycle * 7.5;
+      const drift = cycle * cycle * (2.6 + wind.speedKnots * 0.14);
+      m.position.set(
+        origin[0] + wx * drift + Math.sin(t + i * 1.4) * 0.22 * cycle,
+        origin[1] + rise,
+        origin[2] + wz * drift + Math.cos(t * 0.8 + i) * 0.22 * cycle
+      );
+      const scale = 0.32 + cycle * 1.45;
+      m.scale.setScalar(scale);
+    }
+  });
+
+  return (
+    <group name="cottage-chimney-smoke">
+      {Array.from({ length: 8 }).map((_, i) => (
+        <mesh
+          key={`smoke-${i}`}
+          ref={(el) => {
+            puffsRef.current[i] = el;
+          }}
+          material={mat}
+        >
+          <icosahedronGeometry args={[0.55, 1]} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
 
 export function Hamlet() {
   const materials = useMemo(() => {
     const granite = AssetManager.createGraniteMaterial({
       repeat: [2, 2],
-      tint: '#8b8f8c',
+      tint: '#d8dad6',
       cacheKey: 'hamlet-granite'
     });
     const darkGranite = AssetManager.createGraniteMaterial({
       repeat: [2, 2],
-      tint: '#666b6b',
+      tint: '#a7acab',
       cacheKey: 'hamlet-dark-granite'
+    });
+    const cliff = AssetManager.createCliffRockMaterial({
+      repeat: [2, 3],
+      tint: '#b2b8b7',
+      cacheKey: 'hamlet-cliff'
     });
     const wood = AssetManager.createWeatheredWoodMaterial({
       repeat: [2, 4],
-      tint: '#7d6650',
+      tint: '#cfbda8',
       cacheKey: 'hamlet-wood'
     });
     const slate = new THREE.MeshStandardMaterial({
-      color: '#2c353d',
-      roughness: 0.72,
-      metalness: 0.08
+      color: '#34404a',
+      roughness: 0.65,
+      metalness: 0.12,
+      envMapIntensity: 0.9
     });
     const iron = new THREE.MeshStandardMaterial({
-      color: '#292c30',
-      roughness: 0.55,
-      metalness: 0.75
+      color: '#3a3c3e',
+      roughness: 0.45,
+      metalness: 0.82
+    });
+    const bronze = new THREE.MeshStandardMaterial({
+      color: '#7c6b42',
+      roughness: 0.42,
+      metalness: 0.78
     });
     const lanternGlow = new THREE.MeshStandardMaterial({
-      color: '#ffcf7d',
+      color: '#ffd58a',
       emissive: '#ff9d3b',
-      emissiveIntensity: 1.8,
-      roughness: 0.3
+      emissiveIntensity: 2.2,
+      roughness: 0.25,
+      toneMapped: false
     });
 
-    return { granite, darkGranite, wood, slate, iron, lanternGlow };
+    return { granite, darkGranite, cliff, wood, slate, iron, bronze, lanternGlow };
   }, []);
 
   const elevations = useMemo(() => {
@@ -258,13 +325,16 @@ export function Hamlet() {
         </group>
       </RigidBody>
 
+      {/* Rising woodsmoke plume from Yannig's cottage chimney */}
+      <ChimneySmoke origin={[8.75, elevations.cottageY + 5.1, -11.7]} />
+
       {/* 3. CRIQUE DES CONTREBANDIERS (58, -18) — Sea stacks & wreck marker */}
       <RigidBody type="fixed" name="smugglers-cove-landmarks">
         {/* West sea stack framing cove entrance */}
         <mesh
           position={[46, elevations.coveStackWestY + 2.4, -5]}
           rotation={[0.08, 0.5, -0.06]}
-          material={materials.darkGranite}
+          material={materials.cliff}
           castShadow
           receiveShadow
         >
@@ -274,7 +344,7 @@ export function Hamlet() {
         <mesh
           position={[69, elevations.coveStackEastY + 2.9, -8]}
           rotation={[-0.06, 1.2, 0.08]}
-          material={materials.darkGranite}
+          material={materials.cliff}
           castShadow
           receiveShadow
         >
@@ -313,7 +383,7 @@ export function Hamlet() {
             <boxGeometry args={[3.7, 0.65, 1.0]} />
           </mesh>
           {/* Bronze bell silhouette suspended beneath lintel */}
-          <mesh position={[0, 3.1, 0]} material={materials.iron} castShadow>
+          <mesh position={[0, 3.1, 0]} material={materials.bronze} castShadow>
             <cylinderGeometry args={[0.24, 0.44, 0.58, 12]} />
           </mesh>
         </group>

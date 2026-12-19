@@ -85,6 +85,14 @@ function createPinkBrownNoiseBuffer(
     data[i] = Math.max(-1, Math.min(1, sample));
   }
 
+  // Crossfade last 15% into first 15% for seamless click-free looping
+  const fadeSamples = Math.floor(length * 0.15);
+  for (let i = 0; i < fadeSamples; i++) {
+    const t = i / fadeSamples;
+    const endIdx = length - fadeSamples + i;
+    data[i] = data[i] * t + data[endIdx] * (1 - t);
+  }
+
   return buffer;
 }
 
@@ -130,6 +138,7 @@ export class SpatialSoundSystem {
   private prevBoatRoll: number | null = null;
   private creakCooldownSec = 0;
   private bellTimerSec = 2.0;
+  private gullTimerSec = 5.5;
   private bellChimeCount = 0;
   private hullCreakCount = 0;
   private lastHullCreakGain = 0;
@@ -145,8 +154,8 @@ export class SpatialSoundSystem {
     const masterGain = this.engine.getMasterGain();
     if (!ctx || !masterGain) return false;
 
-    const windBuffer = createPinkBrownNoiseBuffer(ctx, 2.5, 0.55, 1301);
-    const surfBuffer = createPinkBrownNoiseBuffer(ctx, 3.0, 0.35, 2407);
+    const windBuffer = createPinkBrownNoiseBuffer(ctx, 6.0, 0.62, 1301);
+    const surfBuffer = createPinkBrownNoiseBuffer(ctx, 7.5, 0.48, 2407);
 
     this.moorWind = this.buildContinuousEmitter(
       ctx,
@@ -199,6 +208,10 @@ export class SpatialSoundSystem {
     setAudioParamValue(bellsGain.gain, 0.55, ctx.currentTime);
     bellsGain.connect(bellsPanner);
     bellsPanner.connect(masterGain);
+    const reverbSend = this.engine.getReverbSend();
+    if (reverbSend) {
+      bellsPanner.connect(reverbSend);
+    }
     this.bellsOfYs = { panner: bellsPanner, gain: bellsGain };
 
     this.initialized = true;
@@ -281,22 +294,24 @@ export class SpatialSoundSystem {
       setAudioParamValue(this.moorWind.filter.frequency, windCutoff, now);
     }
 
-    // 2. Shoreline surf modulated by sea state & swell rhythm
+    // 2. Rolling Atlantic shoreline surf with realistic wave-surge + shingle wash cycle
     const seaState = deriveSeaState(worldState.weather, worldState.wind.speedKnots);
     const seaScale = SEA_STATE_SCALES[seaState];
-    const waveWash = 0.5 + 0.5 * Math.sin(this.elapsedSec * 0.85);
-    const surfGain = Math.min(0.55, 0.06 + seaScale * (0.1 + 0.14 * waveWash));
-    const surfCutoff = 380 + seaScale * 420 + waveWash * 280;
+    const rawHarbor = 0.5 + 0.5 * Math.sin(this.elapsedSec * 0.72);
+    const waveWash = 0.25 + 0.75 * Math.pow(rawHarbor, 2.4);
+    const surfGain = Math.min(0.55, 0.07 + seaScale * (0.11 + 0.18 * waveWash));
+    const surfCutoff = 260 + seaScale * 380 + waveWash * 520;
 
     if (this.surfHarbor) {
       setAudioParamValue(this.surfHarbor.gain.gain, surfGain, now);
       setAudioParamValue(this.surfHarbor.filter.frequency, surfCutoff, now);
     }
     if (this.surfCove) {
-      const coveWash = 0.5 + 0.5 * Math.sin(this.elapsedSec * 0.78 + 1.4);
-      const coveGain = Math.min(0.55, 0.06 + seaScale * (0.09 + 0.14 * coveWash));
+      const rawCove = 0.5 + 0.5 * Math.sin(this.elapsedSec * 0.64 + 1.9);
+      const coveWash = 0.25 + 0.75 * Math.pow(rawCove, 2.4);
+      const coveGain = Math.min(0.55, 0.07 + seaScale * (0.1 + 0.17 * coveWash));
       setAudioParamValue(this.surfCove.gain.gain, coveGain, now);
-      setAudioParamValue(this.surfCove.filter.frequency, 360 + seaScale * 400 + coveWash * 260, now);
+      setAudioParamValue(this.surfCove.filter.frequency, 240 + seaScale * 360 + coveWash * 480, now);
     }
 
     // 3. Boat hull creaks anchored to boatState.position, scaled by wave height & roll angular velocity
@@ -338,9 +353,49 @@ export class SpatialSoundSystem {
       this.bellTimerSec -= dtSec;
       if (this.bellTimerSec <= 0) {
         this.triggerBellChime();
-        this.bellTimerSec = worldState.weather === 'mist' ? 5.5 : 7.5;
+        this.bellTimerSec = worldState.weather === 'mist' ? 6.5 : 8.5;
       }
     }
+
+    // 5. Distant Atlantic seagulls calling over the bay during daytime (non-squall)
+    const isDay = worldState.timeOfDay >= 6 && worldState.timeOfDay < 20;
+    if (isDay && worldState.weather !== 'squall') {
+      this.gullTimerSec -= dtSec;
+      if (this.gullTimerSec <= 0) {
+        this.triggerSeagullCall(ctx);
+        this.gullTimerSec = 10.5 + (Math.sin(this.elapsedSec * 1.7) * 0.5 + 0.5) * 8.0;
+      }
+    }
+  }
+
+  private triggerSeagullCall(ctx: AudioContextLike): void {
+    const reverbSend = this.engine.getReverbSend();
+    const dest = reverbSend ?? this.engine.getMasterGain();
+    if (!dest) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const startFreq = 1650 + (Math.sin(this.elapsedSec * 3.1) * 0.5 + 0.5) * 420;
+    setAudioParamValue(osc.frequency, startFreq * 0.86, now);
+    osc.frequency.exponentialRampToValueAtTime?.(startFreq, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime?.(startFreq * 0.56, now + 0.42);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    setAudioParamValue(filter.frequency, startFreq * 0.9, now);
+    setAudioParamValue(filter.Q, 3.2, now);
+
+    const env = ctx.createGain();
+    setAudioParamValue(env.gain, 0.0001, now);
+    env.gain.linearRampToValueAtTime?.(0.032, now + 0.06);
+    env.gain.exponentialRampToValueAtTime?.(0.0001, now + 0.45);
+
+    osc.connect(filter);
+    filter.connect(env);
+    env.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.48);
   }
 
   triggerHullCreak(intensity = 0.5): boolean {
@@ -384,12 +439,14 @@ export class SpatialSoundSystem {
     if (!ctx) return false;
 
     const now = ctx.currentTime;
-    // Submerged bronze bell inharmonic partials (D3 fundamental + metallic overtones)
+    // Deep haunted bronze cathedral Bell of Ys (D2 hum + D3 prime + minor tierce F3 + fifth + nominal)
     const partials: Array<{ freq: number; amp: number; decay: number }> = [
-      { freq: 146.83, amp: 0.22, decay: 3.4 },
-      { freq: 293.66, amp: 0.14, decay: 2.6 },
-      { freq: 405.2, amp: 0.09, decay: 1.9 },
-      { freq: 584.4, amp: 0.05, decay: 1.2 }
+      { freq: 73.42, amp: 0.19, decay: 4.8 },
+      { freq: 146.83, amp: 0.24, decay: 3.9 },
+      { freq: 174.61, amp: 0.13, decay: 3.2 },
+      { freq: 220.0, amp: 0.1, decay: 2.7 },
+      { freq: 293.66, amp: 0.12, decay: 2.3 },
+      { freq: 405.2, amp: 0.06, decay: 1.5 }
     ];
 
     const lowpass = ctx.createBiquadFilter();

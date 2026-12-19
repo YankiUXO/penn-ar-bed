@@ -568,6 +568,16 @@ export function BoatController() {
 
     // 6. Non-punitive capsize detection & fail-forward shore recovery (|roll| > 65°)
     if (sailOut.isCapsized && capsizeCooldownRef.current <= 0) {
+      // If nobody is aboard (e.g. moored boat settling in waves), quietly self-right without disturbing the player
+      if (!boatState.isOnBoat && !boatState.isAtHelm) {
+        const nearest = findNearestDockZone(trans.x, trans.z);
+        const [rx, ry, rz] = nearest.zone.boatMooringPos;
+        body.setTranslation({ x: rx, y: ry, z: rz }, true);
+        body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+        body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        return;
+      }
       capsizeCooldownRef.current = 4.0;
 
       if (store.lanternOn) {
