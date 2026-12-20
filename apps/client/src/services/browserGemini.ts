@@ -16,18 +16,21 @@ import {
   type WorldState
 } from '@penn-ar-bed/shared';
 
-export type GeminiKeyMode = 'vertex_express' | 'ai_studio';
+export type GeminiKeyMode = 'ai_studio' | 'vertex_express';
+export type GeminiEndpointPreference = 'auto' | GeminiKeyMode;
 
 export interface ByokGeminiConfig {
   apiKey: string;
   model: string;
   persist: boolean;
+  endpointMode?: GeminiEndpointPreference;
 }
 
 export interface SaveByokConfigInput {
   apiKey: string;
   model?: string;
   persist?: boolean;
+  endpointMode?: GeminiEndpointPreference;
 }
 
 export interface ByokConnectionTestResult {
@@ -129,25 +132,30 @@ function safeGetStorage(kind: 'local' | 'session'): Storage | null {
   }
 }
 
-export function detectGeminiKeyMode(apiKey: string): GeminiKeyMode {
-  return apiKey.trim().startsWith('AQ.') ? 'vertex_express' : 'ai_studio';
+/**
+ * Both legacy AIza... keys and newer AQ... Google AI Studio keys default to AI Studio;
+ * Vertex AI Express is used when explicitly selected or via automatic fallback on 401/403.
+ */
+export function detectGeminiKeyMode(_apiKey: string): GeminiKeyMode {
+  return 'ai_studio';
 }
 
 export function buildGeminiRequestTarget(
   apiKey: string,
-  model: string = DEFAULT_GEMINI_MODEL
+  model: string = DEFAULT_GEMINI_MODEL,
+  mode: GeminiKeyMode = 'ai_studio'
 ): { url: string; headers: Record<string, string>; mode: GeminiKeyMode } {
   const trimmedKey = apiKey.trim();
   const safeModel = model.trim() || DEFAULT_GEMINI_MODEL;
   const encodedModel = encodeURIComponent(safeModel);
-  const mode = detectGeminiKeyMode(trimmedKey);
 
   if (mode === 'vertex_express') {
     return {
       mode,
-      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodeURIComponent(trimmedKey)}`,
+      url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`,
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmedKey
       }
     };
   }
@@ -167,13 +175,20 @@ function parseStoredConfig(raw: string | null, persist: boolean): ByokGeminiConf
   try {
     const parsed = JSON.parse(raw) as Partial<ByokGeminiConfig>;
     if (typeof parsed?.apiKey === 'string' && parsed.apiKey.trim().length > 0) {
+      const endpointMode: GeminiEndpointPreference =
+        parsed.endpointMode === 'ai_studio' ||
+        parsed.endpointMode === 'vertex_express' ||
+        parsed.endpointMode === 'auto'
+          ? parsed.endpointMode
+          : 'auto';
       return {
         apiKey: parsed.apiKey.trim(),
         model:
           typeof parsed.model === 'string' && parsed.model.trim().length > 0
             ? parsed.model.trim()
             : DEFAULT_GEMINI_MODEL,
-        persist
+        persist,
+        endpointMode
       };
     }
   } catch {
@@ -208,7 +223,8 @@ export function saveByokConfig(input: SaveByokConfigInput): ByokGeminiConfig | n
   const config: ByokGeminiConfig = {
     apiKey: trimmedKey,
     model: input.model?.trim() || DEFAULT_GEMINI_MODEL,
-    persist: Boolean(input.persist)
+    persist: Boolean(input.persist),
+    endpointMode: input.endpointMode ?? 'auto'
   };
   const serialized = JSON.stringify(config);
 
@@ -415,14 +431,27 @@ function formatMemories(memories: readonly string[]): string {
   return memories.map((m) => `- ${m}`).join('\n');
 }
 
-async function callGeminiJson(
+class GeminiHttpError extends Error {
+  readonly status: number;
+  readonly mode: GeminiKeyMode;
+
+  constructor(message: string, status: number, mode: GeminiKeyMode) {
+    super(message);
+    this.name = 'GeminiHttpError';
+    this.status = status;
+    this.mode = mode;
+  }
+}
+
+async function callGeminiSingleEndpoint(
   config: ByokGeminiConfig,
+  mode: GeminiKeyMode,
   systemPrompt: string,
   userPrompt: string,
-  temperature = 0.45,
-  timeoutMs = BYOK_TIMEOUT_MS
+  temperature: number,
+  timeoutMs: number
 ): Promise<unknown> {
-  const target = buildGeminiRequestTarget(config.apiKey, config.model);
+  const target = buildGeminiRequestTarget(config.apiKey, config.model, mode);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer =
     controller !== null ? globalThis.setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -460,7 +489,7 @@ async function callGeminiJson(
       } catch {
         if (text) detail = `${detail}: ${text.slice(0, 180)}`;
       }
-      throw new Error(`Gemini API error (${detail})`);
+      throw new GeminiHttpError(`Gemini API error (${detail})`, response.status, mode);
     }
 
     const data = JSON.parse(text) as {
@@ -475,36 +504,106 @@ async function callGeminiJson(
   }
 }
 
+async function callGeminiJsonWithMode(
+  config: ByokGeminiConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  temperature = 0.45,
+  timeoutMs = BYOK_TIMEOUT_MS
+): Promise<{ data: unknown; mode: GeminiKeyMode }> {
+  const preference: GeminiEndpointPreference = config.endpointMode ?? 'auto';
+
+  if (preference !== 'auto') {
+    const data = await callGeminiSingleEndpoint(
+      config,
+      preference,
+      systemPrompt,
+      userPrompt,
+      temperature,
+      timeoutMs
+    );
+    return { data, mode: preference };
+  }
+
+  try {
+    const data = await callGeminiSingleEndpoint(
+      config,
+      'ai_studio',
+      systemPrompt,
+      userPrompt,
+      temperature,
+      timeoutMs
+    );
+    return { data, mode: 'ai_studio' };
+  } catch (err) {
+    const shouldFallback =
+      err instanceof GeminiHttpError &&
+      (err.status === 401 || err.status === 403 || /blocked|not enabled/i.test(err.message));
+    if (!shouldFallback) {
+      throw err;
+    }
+
+    const data = await callGeminiSingleEndpoint(
+      config,
+      'vertex_express',
+      systemPrompt,
+      userPrompt,
+      temperature,
+      timeoutMs
+    );
+    return { data, mode: 'vertex_express' };
+  }
+}
+
+async function callGeminiJson(
+  config: ByokGeminiConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  temperature = 0.45,
+  timeoutMs = BYOK_TIMEOUT_MS
+): Promise<unknown> {
+  const result = await callGeminiJsonWithMode(
+    config,
+    systemPrompt,
+    userPrompt,
+    temperature,
+    timeoutMs
+  );
+  return result.data;
+}
+
 export async function testByokConnection(
   apiKey: string,
-  model: string = DEFAULT_GEMINI_MODEL
+  model: string = DEFAULT_GEMINI_MODEL,
+  endpointMode: GeminiEndpointPreference = 'auto'
 ): Promise<ByokConnectionTestResult> {
   const trimmedKey = apiKey.trim();
   const safeModel = model.trim() || DEFAULT_GEMINI_MODEL;
-  const mode = detectGeminiKeyMode(trimmedKey);
+  const fallbackMode: GeminiKeyMode =
+    endpointMode === 'vertex_express' ? 'vertex_express' : 'ai_studio';
 
   if (!trimmedKey) {
     return {
       ok: false,
-      mode,
+      mode: fallbackMode,
       model: safeModel,
       error: 'Veuillez saisir une clé API Gemini.'
     };
   }
 
   try {
-    await callGeminiJson(
-      { apiKey: trimmedKey, model: safeModel, persist: false },
+    const res = await callGeminiJsonWithMode(
+      { apiKey: trimmedKey, model: safeModel, persist: false, endpointMode },
       'Réponds uniquement en JSON strict.',
       'Retourne exactement {"ok":true}.',
       0.0,
       15000
     );
-    return { ok: true, mode, model: safeModel };
+    return { ok: true, mode: res.mode, model: safeModel };
   } catch (err) {
     return {
       ok: false,
-      mode,
+      mode: err instanceof GeminiHttpError ? err.mode : fallbackMode,
       model: safeModel,
       error: err instanceof Error ? err.message : 'Échec de connexion à Gemini.'
     };

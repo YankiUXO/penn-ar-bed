@@ -3,10 +3,10 @@ import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_OPTIONS,
   clearByokConfig,
-  detectGeminiKeyMode,
   getByokConfig,
   saveByokConfig,
-  testByokConnection
+  testByokConnection,
+  type GeminiEndpointPreference
 } from '../services/browserGemini';
 import { useGameStore } from '../state/gameStore';
 
@@ -61,6 +61,7 @@ export function AiSettingsModal() {
 
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [model, setModel] = useState<string>(DEFAULT_GEMINI_MODEL);
+  const [endpointMode, setEndpointMode] = useState<GeminiEndpointPreference>('auto');
   const [persist, setPersist] = useState(false);
   const [savedConfig, setSavedConfig] = useState(() => getByokConfig());
   const [testing, setTesting] = useState(false);
@@ -75,6 +76,7 @@ export function AiSettingsModal() {
     setSavedConfig(current);
     setApiKeyInput(current?.apiKey ?? '');
     setModel(current?.model ?? DEFAULT_GEMINI_MODEL);
+    setEndpointMode(current?.endpointMode ?? 'auto');
     setPersist(current?.persist ?? false);
     setStatusMessage(null);
   }, [openPanel]);
@@ -93,16 +95,12 @@ export function AiSettingsModal() {
 
   if (openPanel !== 'ai_settings') return null;
 
-  const detectedMode = apiKeyInput.trim()
-    ? detectGeminiKeyMode(apiKeyInput) === 'vertex_express'
-      ? 'Vertex AI Express (AQ.…)'
-      : 'Google AI Studio (AIza…)'
-    : null;
-
   const activeModeLabel = savedConfig
-    ? detectGeminiKeyMode(savedConfig.apiKey) === 'vertex_express'
+    ? savedConfig.endpointMode === 'vertex_express'
       ? 'Gemini BYOK actif — Vertex AI Express'
-      : 'Gemini BYOK actif — Google AI Studio'
+      : savedConfig.endpointMode === 'ai_studio'
+        ? 'Gemini BYOK actif — Google AI Studio'
+        : 'Gemini BYOK actif — Auto (AI Studio → Vertex AI)'
     : 'Hors-ligne (Mock déterministe)';
 
   const handleClose = () => {
@@ -123,12 +121,18 @@ export function AiSettingsModal() {
     setTesting(true);
     setStatusMessage({ kind: 'info', text: 'Test de connexion à Gemini en cours…' });
 
-    const res = await testByokConnection(trimmed, model);
+    const res = await testByokConnection(trimmed, model, endpointMode);
     setTesting(false);
 
     if (res.ok) {
-      const next = saveByokConfig({ apiKey: trimmed, model: res.model, persist });
+      const next = saveByokConfig({
+        apiKey: trimmed,
+        model: res.model,
+        persist,
+        endpointMode: res.mode
+      });
       setSavedConfig(next);
+      setEndpointMode(res.mode);
       setStatusMessage({
         kind: 'ok',
         text: `Connexion réussie (${
@@ -153,7 +157,7 @@ export function AiSettingsModal() {
       });
       return;
     }
-    const next = saveByokConfig({ apiKey: trimmed, model, persist });
+    const next = saveByokConfig({ apiKey: trimmed, model, persist, endpointMode });
     setSavedConfig(next);
     setStatusMessage({
       kind: 'ok',
@@ -236,8 +240,9 @@ export function AiSettingsModal() {
 
         <p style={{ margin: '0 0 14px', fontSize: '12px', lineHeight: 1.5, color: '#b5c4cc' }}>
           Votre clé reste <strong>exclusivement dans ce navigateur</strong> et n’est jamais envoyée
-          ni stockée sur GitHub. Les deux formats sont détectés automatiquement (
-          <code>AQ.…</code> Vertex AI Express et <code>AIza…</code> Google AI Studio).
+          ni stockée sur GitHub. En mode <strong>Auto</strong>, <strong>Google AI Studio</strong>{' '}
+          (<code>generativelanguage.googleapis.com</code>) est essayé en premier, avec bascule
+          automatique vers <strong>Vertex AI Express</strong> si nécessaire.
         </p>
 
         <form onSubmit={handleTestAndSave} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -253,11 +258,20 @@ export function AiSettingsModal() {
               spellCheck={false}
               style={inputStyle}
             />
-            {detectedMode && (
-              <span style={{ fontSize: '11px', color: '#8ab4c4' }}>
-                Format détecté : {detectedMode}
-              </span>
-            )}
+          </label>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '12px' }}>
+            <span style={{ color: '#e5d4b3' }}>Endpoint</span>
+            <select
+              data-testid="ai-settings-endpoint-select"
+              value={endpointMode}
+              onChange={(e) => setEndpointMode(e.target.value as GeminiEndpointPreference)}
+              style={{ ...inputStyle, fontFamily: 'inherit' }}
+            >
+              <option value="auto">Auto (AI Studio → Vertex AI)</option>
+              <option value="ai_studio">Google AI Studio</option>
+              <option value="vertex_express">Vertex AI Express</option>
+            </select>
           </label>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '12px' }}>

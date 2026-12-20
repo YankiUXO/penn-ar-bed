@@ -13,7 +13,8 @@ import {
   getByokConfig,
   getNpcMemories,
   resolveDialogueWithByok,
-  saveByokConfig
+  saveByokConfig,
+  testByokConnection
 } from '../browserGemini';
 
 describe('browserGemini BYOK engine', () => {
@@ -35,21 +36,44 @@ describe('browserGemini BYOK engine', () => {
     vi.unstubAllGlobals();
   });
 
-  it('detects AQ. (Vertex AI Express) vs AIza (Google AI Studio) endpoints and headers', () => {
-    expect(detectGeminiKeyMode('AQ.fake-vertex-key')).toBe('vertex_express');
+  it('routes AQ. and AIza keys to AI Studio by default and supports explicit vertex_express mode', () => {
+    expect(detectGeminiKeyMode('AQ.fake-key')).toBe('ai_studio');
     expect(detectGeminiKeyMode('AIzaFakeStudioKey')).toBe('ai_studio');
 
-    const vertex = buildGeminiRequestTarget('AQ.fake-vertex-key', 'gemini-2.5-flash');
-    expect(vertex.url).toBe(
-      'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=AQ.fake-vertex-key'
-    );
-    expect(vertex.headers['x-goog-api-key']).toBeUndefined();
-
-    const studio = buildGeminiRequestTarget('AIzaFakeStudioKey', 'gemini-2.0-flash');
+    const studio = buildGeminiRequestTarget('AQ.fake-key', 'gemini-2.5-flash', 'ai_studio');
     expect(studio.url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent'
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
     );
-    expect(studio.headers['x-goog-api-key']).toBe('AIzaFakeStudioKey');
+    expect(studio.headers['x-goog-api-key']).toBe('AQ.fake-key');
+
+    const vertex = buildGeminiRequestTarget('AQ.fake-vertex-key', 'gemini-2.5-flash', 'vertex_express');
+    expect(vertex.url).toBe(
+      'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent'
+    );
+    expect(vertex.headers['x-goog-api-key']).toBe('AQ.fake-vertex-key');
+  });
+
+  it('auto mode falls back from AI Studio to Vertex AI Express on HTTP 403', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'API blocked' } }), { status: 403 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }]
+          }),
+          { status: 200 }
+        )
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await testByokConnection('AQ.fake-vertex', 'gemini-2.5-flash', 'auto');
+    expect(res).toEqual({ ok: true, mode: 'vertex_express', model: 'gemini-2.5-flash' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('generativelanguage.googleapis.com');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('aiplatform.googleapis.com');
   });
 
   it('stores config in sessionStorage by default, localStorage when persist=true, and clears cleanly', () => {
@@ -57,16 +81,23 @@ describe('browserGemini BYOK engine', () => {
     expect(getByokConfig()).toEqual({
       apiKey: 'AQ.session-only',
       model: 'gemini-2.5-flash',
-      persist: false
+      persist: false,
+      endpointMode: 'auto'
     });
     expect(globalThis.sessionStorage.getItem('penn-ar-bed:byok:gemini-config')).toBeTruthy();
     expect(globalThis.localStorage.getItem('penn-ar-bed:byok:gemini-config')).toBeNull();
 
-    saveByokConfig({ apiKey: 'AIzaPersistent', model: 'gemini-2.0-flash', persist: true });
+    saveByokConfig({
+      apiKey: 'AIzaPersistent',
+      model: 'gemini-2.0-flash',
+      persist: true,
+      endpointMode: 'ai_studio'
+    });
     expect(getByokConfig()).toEqual({
       apiKey: 'AIzaPersistent',
       model: 'gemini-2.0-flash',
-      persist: true
+      persist: true,
+      endpointMode: 'ai_studio'
     });
     expect(globalThis.localStorage.getItem('penn-ar-bed:byok:gemini-config')).toBeTruthy();
     expect(globalThis.sessionStorage.getItem('penn-ar-bed:byok:gemini-config')).toBeNull();

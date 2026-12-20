@@ -10,6 +10,7 @@ export interface GeminiProviderOptions {
   apiKey: string;
   model?: string;
   timeoutMs?: number;
+  vertexExpress?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -17,6 +18,7 @@ export class GeminiProvider implements LLMProvider {
   readonly name = 'gemini';
   readonly model: string;
   readonly timeoutMs: number;
+  readonly vertexExpress: boolean;
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
 
@@ -24,30 +26,22 @@ export class GeminiProvider implements LLMProvider {
     if (!options.apiKey) {
       throw new Error('GeminiProvider requires a non-empty GEMINI_API_KEY');
     }
-    this.apiKey = options.apiKey;
+    this.apiKey = options.apiKey.trim();
     this.model = options.model || 'gemini-2.5-flash';
     this.timeoutMs = options.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
+    this.vertexExpress = Boolean(options.vertexExpress);
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
-  isVertexExpressKey(): boolean {
-    return this.apiKey.trim().startsWith('AQ.');
-  }
-
-  getEndpointUrl(): string {
+  getEndpointUrl(useVertexExpress = this.vertexExpress): string {
     const encodedModel = encodeURIComponent(this.model);
-    if (this.isVertexExpressKey()) {
-      return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodeURIComponent(this.apiKey.trim())}`;
+    if (useVertexExpress) {
+      return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`;
     }
     return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
   }
 
   buildRequestHeaders(): Record<string, string> {
-    if (this.isVertexExpressKey()) {
-      return {
-        'Content-Type': 'application/json'
-      };
-    }
     return {
       'Content-Type': 'application/json',
       'x-goog-api-key': this.apiKey
@@ -74,20 +68,41 @@ export class GeminiProvider implements LLMProvider {
 
   async generateStructured<T>(params: GenerateStructuredParams<T>): Promise<T> {
     const payload = this.buildRequestPayload(params.systemPrompt, params.userPrompt);
-    const data = (await postJsonWithTimeout(
-      this.getEndpointUrl(),
-      {
-        method: 'POST',
-        headers: this.buildRequestHeaders(),
-        body: JSON.stringify(payload)
-      },
-      this.timeoutMs,
-      this.fetchImpl
-    )) as {
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: this.buildRequestHeaders(),
+      body: JSON.stringify(payload)
+    };
+
+    let data: {
       candidates?: Array<{
         content?: { parts?: Array<{ text?: string }> };
       }>;
     };
+
+    try {
+      data = (await postJsonWithTimeout(
+        this.getEndpointUrl(this.vertexExpress),
+        requestInit,
+        this.timeoutMs,
+        this.fetchImpl
+      )) as typeof data;
+    } catch (err) {
+      const canFallbackToVertex =
+        !this.vertexExpress &&
+        this.apiKey.startsWith('AQ.') &&
+        err instanceof Error &&
+        /LLM HTTP (401|403)\b/i.test(err.message);
+      if (!canFallbackToVertex) {
+        throw err;
+      }
+      data = (await postJsonWithTimeout(
+        this.getEndpointUrl(true),
+        requestInit,
+        this.timeoutMs,
+        this.fetchImpl
+      )) as typeof data;
+    }
 
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
     const parsed = extractJsonFromText(text);

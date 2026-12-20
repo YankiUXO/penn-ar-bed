@@ -77,27 +77,39 @@ describe('LLM Providers & Factory', () => {
     expect(body.generationConfig.responseMimeType).toBe('application/json');
   });
 
-  it('GeminiProvider routes AQ. keys to Vertex AI Express endpoint without x-goog-api-key header', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () =>
-      new Response(
-        JSON.stringify({
-          candidates: [
-            {
-              content: {
-                parts: [{ text: JSON.stringify(sampleResponsePayload) }]
-              }
-            }
-          ]
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
+  it('GeminiProvider routes AQ. keys to AI Studio first, falls back to Vertex on 403, and honors explicit vertexExpress', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'Blocked on AI Studio' } }), {
+          status: 403,
+          statusText: 'Forbidden'
+        })
       )
-    );
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: JSON.stringify(sampleResponsePayload) }]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
 
     const provider = new GeminiProvider({
-      apiKey: 'AQ.test-vertex-key',
+      apiKey: 'AQ.test-key',
       model: 'gemini-2.5-flash',
       fetchImpl: fetchMock
     });
+
+    expect(provider.getEndpointUrl()).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+    );
 
     const parsed = await provider.generateStructured({
       systemPrompt: 'sys',
@@ -106,23 +118,25 @@ describe('LLM Providers & Factory', () => {
     });
 
     expect(parsed.requiresCheck).toBe(true);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toBe(
-      'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=AQ.test-vertex-key'
-    );
-    const headers = init?.headers as Record<string, string>;
-    expect(headers['x-goog-api-key']).toBeUndefined();
-    expect(headers['Content-Type']).toBe('application/json');
-
-    const studioProvider = new GeminiProvider({
-      apiKey: 'AIza-test-key',
-      model: 'gemini-2.5-flash',
-      fetchImpl: fetchMock
-    });
-    expect(studioProvider.getEndpointUrl()).toBe(
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
     );
-    expect(studioProvider.buildRequestHeaders()['x-goog-api-key']).toBe('AIza-test-key');
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent'
+    );
+    const fallbackHeaders = fetchMock.mock.calls[1][1]?.headers as Record<string, string>;
+    expect(fallbackHeaders['x-goog-api-key']).toBe('AQ.test-key');
+
+    const vertexProvider = new GeminiProvider({
+      apiKey: 'AQ.test-vertex-key',
+      model: 'gemini-2.5-flash',
+      vertexExpress: true,
+      fetchImpl: fetchMock
+    });
+    expect(vertexProvider.getEndpointUrl()).toBe(
+      'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent'
+    );
   });
 
   it('OpenAIProvider formats chat completions request and validates Zod schema', async () => {
