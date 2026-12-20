@@ -3,8 +3,14 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { getItemQuantity } from '@penn-ar-bed/shared';
-import { AssetManager, getAssetUrl, type AssetManifest } from '../../engine/assets/AssetManager';
+import {
+  AssetManager,
+  getAssetUrl,
+  type AssetManifest,
+  type AssetPreloadProgress
+} from '../../engine/assets/AssetManager';
 import { findInteractionTargetInAncestors } from '../../engine/player/InteractionRay';
 import { eventBus } from '../eventBus';
 import { useGameStore } from '../gameStore';
@@ -154,54 +160,93 @@ describe('gameStore', () => {
   });
 });
 
-describe('AssetManager GLB manifest v2 and Meshopt pipeline', () => {
+function listFilesRecursive(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listFilesRecursive(full));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+describe('AssetManager GLB manifest v2 and Sprint 3 Poly Haven pipeline', () => {
   beforeEach(() => {
     AssetManager.clearCaches();
     vi.restoreAllMocks();
   });
 
-  it('loads manifest v2 with CC0 .glb mesh assets, resolves BASE_URL paths, and configures GLTFLoader + MeshoptDecoder', async () => {
+  it('loads manifest v2 with all 46 CC0 .glb mesh assets, .webp PBR/ocean textures, 18-30 MB footprint, and zero Quaternius/.jpg', async () => {
     const publicDir = path.resolve(__dirname, '../../../public');
+    const assetsDir = path.join(publicDir, 'assets');
     const diskManifest = JSON.parse(
-      fs.readFileSync(path.join(publicDir, 'assets/manifest.json'), 'utf8')
+      fs.readFileSync(path.join(assetsDir, 'manifest.json'), 'utf8')
     ) as AssetManifest;
 
     expect(diskManifest.version).toBe(2);
     expect(AssetManager.hasExternalBinaryAssets(diskManifest)).toBe(true);
 
+    // Zero Quaternius sources anywhere in manifest.json
+    for (const [id, entry] of Object.entries(diskManifest.assets)) {
+      expect(entry.source ?? '', `Quaternius source found in ${id}`).not.toMatch(/quaternius/i);
+      expect(entry.url ?? '', `Quaternius url found in ${id}`).not.toMatch(/quaternius/i);
+    }
+
     const requiredMeshIds = [
-      'grass_tuft',
-      'gorse_bush',
-      'heather_bush',
-      'coastal_pine',
-      'coastal_boulder',
-      'menhir_monolith',
-      'seagull',
-      'chapel_ruin_wall',
-      'chapel_arch',
-      'chapel_altar',
-      'quay_pier',
-      'quay_masonry',
-      'quay_bollard',
-      'quay_lantern_post',
-      'cottage_house',
-      'sea_stack',
-      'wreck_hull',
+      'barque',
+      'bell_shrine',
       'bell_tower',
       'bronze_bell',
       'cairn_stones',
-      'barque',
-      'npc_yannig',
-      'npc_katell',
-      'runic_stele',
-      'smugglers_chest',
+      'chapel_altar',
+      'chapel_arch',
+      'chapel_ruin_wall',
+      'coast_rock_a',
+      'coast_rock_b',
+      'coast_rock_c',
+      'coastal_boulder',
+      'coastal_cliff_a',
+      'coastal_cliff_b',
+      'coastal_cliff_c',
+      'coastal_pine',
+      'cottage_house',
       'currents_marker',
-      'bell_shrine',
+      'dead_tree_trunk',
+      'fern_clump',
+      'gorse_bush',
+      'grass_tuft',
+      'grass_tuft_b',
+      'harbor_lantern',
+      'heather_bush',
+      'menhir_monolith',
+      'mooring_chain',
+      'moss_patch',
+      'nettle_clump',
+      'npc_katell',
+      'npc_yannig',
+      'pine_sapling_med',
+      'pine_sapling_sm',
+      'quay_bollard',
+      'quay_bollard_b',
+      'quay_lantern_post',
+      'quay_masonry',
+      'quay_pier',
       'relic_ys',
-      'mooring_chain'
+      'runic_stele',
+      'sea_stack',
+      'sea_stack_b',
+      'sea_stack_c',
+      'seagull',
+      'smugglers_chest',
+      'wreck_hull'
     ];
 
-    let totalBytes = 0;
+    const meshEntries = Object.entries(diskManifest.assets).filter(([, e]) => e.type === 'mesh');
+    expect(meshEntries).toHaveLength(46);
+
     for (const id of requiredMeshIds) {
       const entry = diskManifest.assets[id];
       expect(entry, `Missing manifest entry for ${id}`).toBeDefined();
@@ -209,9 +254,28 @@ describe('AssetManager GLB manifest v2 and Meshopt pipeline', () => {
       expect(entry.url).toMatch(/^assets\/models\/.+\.glb$/);
       const modelPath = path.join(publicDir, entry.url!);
       expect(fs.existsSync(modelPath), `Missing .glb file on disk: ${modelPath}`).toBe(true);
-      totalBytes += fs.statSync(modelPath).size;
     }
-    expect(totalBytes).toBeLessThanOrEqual(12 * 1024 * 1024);
+
+    const textureEntries = Object.entries(diskManifest.assets).filter(
+      ([, e]) => e.type === 'texture'
+    );
+    expect(textureEntries.length).toBeGreaterThanOrEqual(24);
+    for (const [id, entry] of textureEntries) {
+      expect(entry.url, `Invalid .webp URL for ${id}`).toMatch(/^assets\/textures\/.+\.webp$/);
+      const texPath = path.join(publicDir, entry.url!);
+      expect(fs.existsSync(texPath), `Missing .webp texture on disk: ${texPath}`).toBe(true);
+    }
+
+    expect(fs.existsSync(path.join(assetsDir, 'env/breton_overcast_1k.hdr'))).toBe(true);
+
+    // Zero .jpg/.jpeg textures remain and total public/assets/ footprint is 18-30 MB
+    const allAssetFiles = listFilesRecursive(assetsDir);
+    const jpgFiles = allAssetFiles.filter((file) => /\.(jpe?g)$/i.test(file));
+    expect(jpgFiles, `Obsolete .jpg files found: ${jpgFiles.join(', ')}`).toEqual([]);
+
+    const totalAssetBytes = allAssetFiles.reduce((acc, file) => acc + fs.statSync(file).size, 0);
+    expect(totalAssetBytes).toBeGreaterThanOrEqual(18 * 1024 * 1024);
+    expect(totalAssetBytes).toBeLessThanOrEqual(30 * 1024 * 1024);
 
     // Verify GitHub Pages BASE_URL resolution
     expect(getAssetUrl('assets/models/barque.glb', '/penn-ar-bed/')).toBe(
@@ -283,6 +347,109 @@ describe('AssetManager GLB manifest v2 and Meshopt pipeline', () => {
     expect(wood).toBeInstanceOf(THREE.MeshStandardMaterial);
     expect(grass).toBeInstanceOf(THREE.MeshStandardMaterial);
     expect(sand).toBeInstanceOf(THREE.MeshStandardMaterial);
+
+    // preloadWorldAssets() completes cleanly and clearCaches() resets all caches
+    const progressUpdates: number[] = [];
+    const preloadResult = await AssetManager.preloadWorldAssets((p) => {
+      progressUpdates.push(p.progress);
+    });
+    expect(preloadResult.ready).toBe(true);
+    expect(preloadResult.progress).toBe(1);
+    expect(preloadResult.errors).toEqual([]);
+    expect(progressUpdates.length).toBeGreaterThanOrEqual(1);
+
+    AssetManager.clearCaches();
+
+    await AssetManager.loadManifest('/penn-ar-bed/assets/manifest.json');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await AssetManager.loadGltf('barque');
+    expect(loadAsyncSpy).toHaveBeenCalledTimes(2);
+    const graniteAfterClear = AssetManager.createGraniteMaterial();
+    expect(graniteAfterClear).not.toBe(granite);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('delivers progress updates and completion to a second concurrent preloadWorldAssets subscriber (React 18 StrictMode)', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0'
+    );
+
+    const smallManifest: AssetManifest = {
+      version: 2,
+      assets: {
+        barque: { type: 'mesh', fallback: 'none', url: 'assets/models/barque.glb', license: 'CC0-1.0' }
+      }
+    };
+
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => smallManifest
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const loader = AssetManager.getGltfLoader();
+    const emptyGroup = new THREE.Group();
+    vi.spyOn(loader, 'loadAsync').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve({
+              scene: emptyGroup,
+              scenes: [emptyGroup],
+              animations: [],
+              cameras: [],
+              asset: { version: '2.0' },
+              parser: {} as never,
+              userData: {}
+            });
+          }, 15);
+        })
+    );
+
+    vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation((_url, onLoad) => {
+      const tex = new THREE.Texture();
+      setTimeout(() => {
+        onLoad?.(tex);
+      }, 15);
+      return tex;
+    });
+
+    vi.spyOn(RGBELoader.prototype, 'loadAsync').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1));
+          }, 15);
+        })
+    );
+
+    // Mount 1 -> StrictMode unmount cancels subscriber 1
+    let cancelled1 = false;
+    const updates1: AssetPreloadProgress[] = [];
+    const p1 = AssetManager.preloadWorldAssets((p) => {
+      if (!cancelled1) updates1.push(p);
+    });
+    cancelled1 = true;
+
+    // Mount 2 subscribes while preloadPromise is already in flight
+    const updates2: AssetPreloadProgress[] = [];
+    const p2 = AssetManager.preloadWorldAssets((p) => {
+      updates2.push(p);
+    });
+
+    const [res1, res2] = await Promise.all([p1, p2]);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(res1).toEqual(res2);
+    expect(res1.ready).toBe(true);
+    expect(res2.ready).toBe(true);
+    expect(res2.progress).toBe(1);
+    expect(res2.errors).toEqual([]);
+    expect(updates1.length).toBeLessThan(updates2.length);
+    expect(updates2.length).toBeGreaterThanOrEqual(2);
+    expect(updates2[updates2.length - 1].ready).toBe(true);
+    expect(updates2[updates2.length - 1].progress).toBe(1);
 
     vi.unstubAllGlobals();
   });

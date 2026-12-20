@@ -1,53 +1,53 @@
 {
   "version": 2,
   "assets": {
-    "grass_tuft": {
+    "barque": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/grass_tuft.glb",
-      "source": "Poly Haven (grass_medium_01)",
+      "url": "assets/models/barque.glb",
+      "source": "Penn-ar-Bed Barque + Poly Haven PBR (brown_planks_04, fabric_pattern_05)",
       "license": "CC0-1.0"
     },
-    "gorse_bush": {
+    "bell_shrine": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/gorse_bush.glb",
-      "source": "Poly Haven (wild_rooibos_bush)",
+      "url": "assets/models/bell_shrine.glb",
+      "source": "Poly Haven (modular_fort_01 + brown_planks_04 + bronze bell)",
       "license": "CC0-1.0"
     },
-    "heather_bush": {
+    "bell_tower": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/heather_bush.glb",
-      "source": "Poly Haven (shrub_03)",
+      "url": "assets/models/bell_tower.glb",
+      "source": "Poly Haven (modular_fort_01 + grey_roof_tiles + brown_planks_04)",
       "license": "CC0-1.0"
     },
-    "coastal_pine": {
+    "bronze_bell": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/coastal_pine.glb",
-      "source": "Poly Haven (tree_small_02)",
+      "url": "assets/models/bronze_bell.glb",
+      "source": "Procedural Bronze Bell + Poly Haven PBR (granite_wall)",
       "license": "CC0-1.0"
     },
-    "coastal_boulder": {
+    "cairn_stones": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/coastal_boulder.glb",
-      "source": "Poly Haven (boulder_01)",
-      "license": "CC0-1.0"
-    },
-    "menhir_monolith": {
-      "type": "mesh",
-      "fallback": "none",
-      "url": "assets/models/menhir_monolith.glb",
+      "url": "assets/models/cairn_stones.glb",
       "source": "Poly Haven (rock_moss_set_01)",
       "license": "CC0-1.0"
     },
-    "seagull": {
+    "chapel_altar": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/seagull.glb",
-      "source": "Gobkit Animal Pack Vol.15 (Frigatebird)",
+      "url": "assets/models/chapel_altar.glb",
+      "source": "Poly Haven (modular_fort_01 + cliff_side)",
+      "license": "CC0-1.0"
+    },
+    "chapel_arch": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/chapel_arch.glb",
+      "source": "Poly Haven (modular_fort_01)",
       "license": "CC0-1.0"
     },
     "chapel_ruin_wall": {
@@ -57,38 +57,192 @@
       "source": "Poly Haven (modular_fort_01)",
       "license": "CC0-1.0"
     },
-    "chapel_arch": {
+    "coast_rock_a": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/chapel_arch.glb",
-      "source": "Quaternius Modular Dungeon 1 (Arch)",
+      "url": "assets/models/coast_rock_a.glb",
+      "source": "Poly Haven (coast_rocks_01)",
       "license": "CC0-1.0"
     },
-    "chapel_altar": {
+    "coast_rock_b": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/chapel_altar.glb",
-      "source": "Quaternius Modular Dungeon 1 (Pedestal)",
+      "url": "assets/models/coast_rock_b.glb",
+      "source": "Poly Haven (coast_rocks_02)",
       "license": "CC0-1.0"
     },
-    "quay_pier": {
+    "coast_rock_c": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/quay_pier.glb",
-      "source": "Poly Haven (modular_wooden_pier)",
+      "url": "assets/models/coast_rock_c.glb",
+      "source": "Poly Haven (coast_rocks_03)",
       "license": "CC0-1.0"
     },
-    "quay_masonry": {
+    "coastal_boulder": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/quay_masonry.glb",
-      "source": "Poly Haven (modular_fort_01)",
+      "url": "assets/models/coastal_boulder.glb",
+      "source": "Poly Haven (boulder_01)",
+      "license": "CC0-1.0"
+    },
+    "coastal_cliff_a": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/coastal_cliff_a.glb",
+      "source": "Poly Haven (coastal_cliff_01)",
+      "license": "CC0-1.0"
+    },
+    "coastal_cliff_b": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/coastal_cliff_b.glb",
+      "source": "Poly Haven (coastal_cliff_02)",
+      "license": "CC0-1.0"
+    },
+    "coastal_cliff_c": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/coastal_cliff_c.glb",
+      "source": "Poly Haven (coastal_cliff_04)",
+      "license": "CC0-1.0"
+    },
+    "coastal_pine": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/coastal_pine.glb",
+      "source": "Poly Haven (pine_tree_01)",
+      "license": "CC0-1.0"
+    },
+    "cottage_house": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/cottage_house.glb",
+      "source": "Poly Haven (modular_fort_01 + grey_roof_tiles + brown_planks_04)",
+      "license": "CC0-1.0"
+    },
+    "currents_marker": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/currents_marker.glb",
+      "source": "Poly Haven (lateral_sea_marker)",
+      "license": "CC0-1.0"
+    },
+    "dead_tree_trunk": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/dead_tree_trunk.glb",
+      "source": "Poly Haven (dead_tree_trunk)",
+      "license": "CC0-1.0"
+    },
+    "fern_clump": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/fern_clump.glb",
+      "source": "Poly Haven (fern_02)",
+      "license": "CC0-1.0"
+    },
+    "gorse_bush": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/gorse_bush.glb",
+      "source": "Poly Haven (wild_rooibos_bush)",
+      "license": "CC0-1.0"
+    },
+    "grass_tuft": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/grass_tuft.glb",
+      "source": "Poly Haven (grass_medium_01)",
+      "license": "CC0-1.0"
+    },
+    "grass_tuft_b": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/grass_tuft_b.glb",
+      "source": "Poly Haven (grass_medium_02)",
+      "license": "CC0-1.0"
+    },
+    "harbor_lantern": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/harbor_lantern.glb",
+      "source": "Poly Haven (Lantern_01)",
+      "license": "CC0-1.0"
+    },
+    "heather_bush": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/heather_bush.glb",
+      "source": "Poly Haven (shrub_03)",
+      "license": "CC0-1.0"
+    },
+    "menhir_monolith": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/menhir_monolith.glb",
+      "source": "Poly Haven (rock_moss_set_01)",
+      "license": "CC0-1.0"
+    },
+    "mooring_chain": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/mooring_chain.glb",
+      "source": "Procedural Mooring Chain + Poly Haven PBR (cliff_side)",
+      "license": "CC0-1.0"
+    },
+    "moss_patch": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/moss_patch.glb",
+      "source": "Poly Haven (moss_01)",
+      "license": "CC0-1.0"
+    },
+    "nettle_clump": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/nettle_clump.glb",
+      "source": "Poly Haven (nettle_plant)",
+      "license": "CC0-1.0"
+    },
+    "npc_katell": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/npc_katell.glb",
+      "source": "Penn-ar-Bed Rigged Herbalist + Poly Haven PBR (fabric_pattern_05, denim_fabric, brown_leather)",
+      "license": "CC0-1.0"
+    },
+    "npc_yannig": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/npc_yannig.glb",
+      "source": "Penn-ar-Bed Rigged Mariner + Poly Haven PBR (denim_fabric, fabric_pattern_05, brown_leather)",
+      "license": "CC0-1.0"
+    },
+    "pine_sapling_med": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/pine_sapling_med.glb",
+      "source": "Poly Haven (pine_sapling_medium)",
+      "license": "CC0-1.0"
+    },
+    "pine_sapling_sm": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/pine_sapling_sm.glb",
+      "source": "Poly Haven (pine_sapling_small)",
       "license": "CC0-1.0"
     },
     "quay_bollard": {
       "type": "mesh",
       "fallback": "none",
       "url": "assets/models/quay_bollard.glb",
+      "source": "Poly Haven (wooden_barrels_01)",
+      "license": "CC0-1.0"
+    },
+    "quay_bollard_b": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/quay_bollard_b.glb",
       "source": "Poly Haven (wooden_barrels_01)",
       "license": "CC0-1.0"
     },
@@ -99,11 +253,32 @@
       "source": "Poly Haven (street_lamp_01)",
       "license": "CC0-1.0"
     },
-    "cottage_house": {
+    "quay_masonry": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/cottage_house.glb",
-      "source": "Quaternius Medieval Village Pack (House_1)",
+      "url": "assets/models/quay_masonry.glb",
+      "source": "Poly Haven (modular_fort_01)",
+      "license": "CC0-1.0"
+    },
+    "quay_pier": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/quay_pier.glb",
+      "source": "Poly Haven (modular_wooden_pier)",
+      "license": "CC0-1.0"
+    },
+    "relic_ys": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/relic_ys.glb",
+      "source": "Procedural Celtic Reliquary + Poly Haven PBR (granite_wall)",
+      "license": "CC0-1.0"
+    },
+    "runic_stele": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/runic_stele.glb",
+      "source": "Polygonal Mind Obelisk_Art + Poly Haven PBR (cliff_side)",
       "license": "CC0-1.0"
     },
     "sea_stack": {
@@ -113,60 +288,25 @@
       "source": "Poly Haven (coast_land_rocks_02)",
       "license": "CC0-1.0"
     },
-    "wreck_hull": {
+    "sea_stack_b": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/wreck_hull.glb",
-      "source": "Quaternius Ships Pack (Boat)",
+      "url": "assets/models/sea_stack_b.glb",
+      "source": "Poly Haven (coast_land_rocks_03)",
       "license": "CC0-1.0"
     },
-    "bell_tower": {
+    "sea_stack_c": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/bell_tower.glb",
-      "source": "Quaternius Medieval Village Pack (Bell_Tower)",
+      "url": "assets/models/sea_stack_c.glb",
+      "source": "Poly Haven (coast_land_rocks_04)",
       "license": "CC0-1.0"
     },
-    "bronze_bell": {
+    "seagull": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/bronze_bell.glb",
-      "source": "Quaternius Medieval Village Pack (Bell)",
-      "license": "CC0-1.0"
-    },
-    "cairn_stones": {
-      "type": "mesh",
-      "fallback": "none",
-      "url": "assets/models/cairn_stones.glb",
-      "source": "Poly Haven (rock_moss_set_01)",
-      "license": "CC0-1.0"
-    },
-    "barque": {
-      "type": "mesh",
-      "fallback": "none",
-      "url": "assets/models/barque.glb",
-      "source": "Quaternius Ships & Survival Packs (BoatWSail, Sail_ship, Raft_Paddle)",
-      "license": "CC0-1.0"
-    },
-    "npc_yannig": {
-      "type": "mesh",
-      "fallback": "none",
-      "url": "assets/models/npc_yannig.glb",
-      "source": "Quaternius Modular Men (Farmer)",
-      "license": "CC0-1.0"
-    },
-    "npc_katell": {
-      "type": "mesh",
-      "fallback": "none",
-      "url": "assets/models/npc_katell.glb",
-      "source": "Quaternius Modular Women (Medieval)",
-      "license": "CC0-1.0"
-    },
-    "runic_stele": {
-      "type": "mesh",
-      "fallback": "none",
-      "url": "assets/models/runic_stele.glb",
-      "source": "Polygonal Mind / Open Source 3D Assets (Obelisk_Art)",
+      "url": "assets/models/seagull.glb",
+      "source": "Gobkit Animal Pack Vol.15 (Frigatebird)",
       "license": "CC0-1.0"
     },
     "smugglers_chest": {
@@ -176,32 +316,179 @@
       "source": "Poly Haven (treasure_chest)",
       "license": "CC0-1.0"
     },
-    "currents_marker": {
+    "wreck_hull": {
       "type": "mesh",
       "fallback": "none",
-      "url": "assets/models/currents_marker.glb",
-      "source": "Poly Haven (lateral_sea_marker)",
+      "url": "assets/models/wreck_hull.glb",
+      "source": "Procedural Clinker Hull + Poly Haven PBR (brown_planks_04)",
       "license": "CC0-1.0"
     },
-    "bell_shrine": {
-      "type": "mesh",
+    "tex_aerial_grass_rock_diff": {
+      "type": "texture",
       "fallback": "none",
-      "url": "assets/models/bell_shrine.glb",
-      "source": "Quaternius Modular Dungeon 1 + Medieval Village (Arch + Bell)",
+      "url": "assets/textures/aerial_grass_rock/diff.webp",
+      "source": "Poly Haven (aerial_grass_rock)",
       "license": "CC0-1.0"
     },
-    "relic_ys": {
-      "type": "mesh",
+    "tex_aerial_grass_rock_nor": {
+      "type": "texture",
       "fallback": "none",
-      "url": "assets/models/relic_ys.glb",
-      "source": "Quaternius RPG Items Pack (Chalice)",
+      "url": "assets/textures/aerial_grass_rock/nor.webp",
+      "source": "Poly Haven (aerial_grass_rock)",
       "license": "CC0-1.0"
     },
-    "mooring_chain": {
-      "type": "mesh",
+    "tex_aerial_grass_rock_rough": {
+      "type": "texture",
       "fallback": "none",
-      "url": "assets/models/mooring_chain.glb",
-      "source": "Quaternius Platformer + RPG Items Packs (Rope_Long + Padlock)",
+      "url": "assets/textures/aerial_grass_rock/rough.webp",
+      "source": "Poly Haven (aerial_grass_rock)",
+      "license": "CC0-1.0"
+    },
+    "tex_brown_mud_02_diff": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/brown_mud_02/diff.webp",
+      "source": "Poly Haven (brown_mud_02)",
+      "license": "CC0-1.0"
+    },
+    "tex_brown_mud_02_nor": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/brown_mud_02/nor.webp",
+      "source": "Poly Haven (brown_mud_02)",
+      "license": "CC0-1.0"
+    },
+    "tex_brown_mud_02_rough": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/brown_mud_02/rough.webp",
+      "source": "Poly Haven (brown_mud_02)",
+      "license": "CC0-1.0"
+    },
+    "tex_coast_sand_01_diff": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/coast_sand_01/diff.webp",
+      "source": "Poly Haven (coast_sand_01)",
+      "license": "CC0-1.0"
+    },
+    "tex_coast_sand_01_nor": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/coast_sand_01/nor.webp",
+      "source": "Poly Haven (coast_sand_01)",
+      "license": "CC0-1.0"
+    },
+    "tex_coast_sand_01_rough": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/coast_sand_01/rough.webp",
+      "source": "Poly Haven (coast_sand_01)",
+      "license": "CC0-1.0"
+    },
+    "tex_cliff_side_diff": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/cliff_side/diff.webp",
+      "source": "Poly Haven (cliff_side)",
+      "license": "CC0-1.0"
+    },
+    "tex_cliff_side_nor": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/cliff_side/nor.webp",
+      "source": "Poly Haven (cliff_side)",
+      "license": "CC0-1.0"
+    },
+    "tex_cliff_side_rough": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/cliff_side/rough.webp",
+      "source": "Poly Haven (cliff_side)",
+      "license": "CC0-1.0"
+    },
+    "tex_grey_roof_tiles_diff": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/grey_roof_tiles/diff.webp",
+      "source": "Poly Haven (grey_roof_tiles)",
+      "license": "CC0-1.0"
+    },
+    "tex_grey_roof_tiles_nor": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/grey_roof_tiles/nor.webp",
+      "source": "Poly Haven (grey_roof_tiles)",
+      "license": "CC0-1.0"
+    },
+    "tex_grey_roof_tiles_rough": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/grey_roof_tiles/rough.webp",
+      "source": "Poly Haven (grey_roof_tiles)",
+      "license": "CC0-1.0"
+    },
+    "tex_brown_planks_04_diff": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/brown_planks_04/diff.webp",
+      "source": "Poly Haven (brown_planks_04)",
+      "license": "CC0-1.0"
+    },
+    "tex_brown_planks_04_nor": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/brown_planks_04/nor.webp",
+      "source": "Poly Haven (brown_planks_04)",
+      "license": "CC0-1.0"
+    },
+    "tex_brown_planks_04_rough": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/brown_planks_04/rough.webp",
+      "source": "Poly Haven (brown_planks_04)",
+      "license": "CC0-1.0"
+    },
+    "tex_granite_wall_diff": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/granite_wall/diff.webp",
+      "source": "Poly Haven (granite_wall)",
+      "license": "CC0-1.0"
+    },
+    "tex_granite_wall_nor": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/granite_wall/nor.webp",
+      "source": "Poly Haven (granite_wall)",
+      "license": "CC0-1.0"
+    },
+    "tex_granite_wall_rough": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/granite_wall/rough.webp",
+      "source": "Poly Haven (granite_wall)",
+      "license": "CC0-1.0"
+    },
+    "tex_ocean_water_normal_a": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/ocean/water_normal_a.webp",
+      "source": "Penn-ar-Bed Procedural Seamless 2K Ocean Map",
+      "license": "CC0-1.0"
+    },
+    "tex_ocean_water_normal_b": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/ocean/water_normal_b.webp",
+      "source": "Penn-ar-Bed Procedural Seamless 2K Ocean Map",
+      "license": "CC0-1.0"
+    },
+    "tex_ocean_water_foam": {
+      "type": "texture",
+      "fallback": "none",
+      "url": "assets/textures/ocean/water_foam.webp",
+      "source": "Penn-ar-Bed Procedural Seamless 2K Ocean Map",
       "license": "CC0-1.0"
     },
     "audio_footstep_stone": {

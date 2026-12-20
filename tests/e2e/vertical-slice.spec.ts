@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const SERVER_BASE_URL = 'http://127.0.0.1:3001';
 const SCREENSHOT_DIR =
-  process.env.E2E_SCREENSHOT_DIR ?? path.resolve(process.cwd(), 'test-results/e2e-screenshots');
+  process.env.E2E_SCREENSHOT_DIR ??
+  'C:\\Users\\ykg\\.gemini\\antigravity\\scratch\\teamwork_tmp\\e2e-screenshots';
 
 interface DebugTelemetry {
   x: number;
@@ -21,20 +22,76 @@ interface DebugTelemetry {
 
 const REQUIRED_GLBS = [
   'grass_tuft.glb',
+  'grass_tuft_b.glb',
   'gorse_bush.glb',
   'heather_bush.glb',
+  'fern_clump.glb',
+  'moss_patch.glb',
+  'nettle_clump.glb',
+  'coastal_pine.glb',
+  'pine_sapling_med.glb',
+  'pine_sapling_sm.glb',
+  'dead_tree_trunk.glb',
   'coastal_boulder.glb',
+  'coast_rock_a.glb',
+  'coast_rock_b.glb',
+  'coast_rock_c.glb',
+  'coastal_cliff_a.glb',
+  'coastal_cliff_b.glb',
+  'coastal_cliff_c.glb',
+  'sea_stack.glb',
+  'sea_stack_b.glb',
+  'sea_stack_c.glb',
   'cottage_house.glb',
   'quay_pier.glb',
+  'quay_masonry.glb',
+  'quay_bollard.glb',
+  'quay_bollard_b.glb',
+  'quay_lantern_post.glb',
+  'harbor_lantern.glb',
   'chapel_ruin_wall.glb',
+  'chapel_arch.glb',
+  'chapel_altar.glb',
+  'bell_tower.glb',
+  'bronze_bell.glb',
   'barque.glb',
   'npc_yannig.glb',
   'npc_katell.glb',
   'runic_stele.glb',
   'smugglers_chest.glb',
+  'currents_marker.glb',
   'bell_shrine.glb',
   'mooring_chain.glb'
 ] as const;
+
+const REQUIRED_WEBP_TEXTURES = [
+  'textures/aerial_grass_rock/diff.webp',
+  'textures/aerial_grass_rock/nor.webp',
+  'textures/aerial_grass_rock/rough.webp',
+  'textures/brown_mud_02/diff.webp',
+  'textures/brown_mud_02/nor.webp',
+  'textures/brown_mud_02/rough.webp',
+  'textures/coast_sand_01/diff.webp',
+  'textures/coast_sand_01/nor.webp',
+  'textures/coast_sand_01/rough.webp',
+  'textures/cliff_side/diff.webp',
+  'textures/cliff_side/nor.webp',
+  'textures/cliff_side/rough.webp',
+  'textures/grey_roof_tiles/diff.webp',
+  'textures/grey_roof_tiles/nor.webp',
+  'textures/grey_roof_tiles/rough.webp',
+  'textures/brown_planks_04/diff.webp',
+  'textures/brown_planks_04/nor.webp',
+  'textures/brown_planks_04/rough.webp',
+  'textures/granite_wall/diff.webp',
+  'textures/granite_wall/nor.webp',
+  'textures/granite_wall/rough.webp',
+  'textures/ocean/water_normal_a.webp',
+  'textures/ocean/water_normal_b.webp',
+  'textures/ocean/water_foam.webp'
+] as const;
+
+const REQUIRED_HDRI = 'env/breton_overcast_1k.hdr';
 
 async function readTelemetry(page: Page): Promise<DebugTelemetry> {
   const data = await page.evaluate(() => window.__pennArBedDebug ?? null);
@@ -174,7 +231,7 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
     page,
     request
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
     const testStartMs = Date.now();
     const logPhase = (label: string) => {
       console.log(`[E2E +${((Date.now() - testStartMs) / 1000).toFixed(1)}s] ${label}`);
@@ -186,6 +243,7 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
     const fatalWebglErrors: string[] = [];
     const unexpected4xx5xx: string[] = [];
     const glbStatuses = new Map<string, number>();
+    const assetStatuses = new Map<string, number>();
 
     page.on('pageerror', (err) => {
       pageErrors.push(err.message);
@@ -193,8 +251,13 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
 
     page.on('response', (res) => {
       const url = res.url();
-      if (url.toLowerCase().includes('.glb')) {
-        const cleanUrl = url.split('?')[0];
+      const cleanUrl = url.split('?')[0];
+      const lowerUrl = cleanUrl.toLowerCase();
+      if (lowerUrl.includes('/assets/')) {
+        const relPath = cleanUrl.slice(lowerUrl.indexOf('/assets/') + '/assets/'.length);
+        assetStatuses.set(relPath, res.status());
+      }
+      if (lowerUrl.includes('.glb')) {
         const filename = cleanUrl.slice(cleanUrl.lastIndexOf('/') + 1);
         glbStatuses.set(filename, res.status());
       }
@@ -343,8 +406,20 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
     };
     expect(persistedJson.worldState?.flags?.boatUnlocked).toBe(true);
 
-    // 3. Load client and verify ArchetypeSelector (3 archetypes + point-swap customization)
-    await page.goto('/');
+    // 3. Load client, wait for progressive LoadingScreen to finish, and verify ArchetypeSelector
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    const loadingScreen = page.getByTestId('loading-screen');
+    const sawLoading = await loadingScreen.isVisible().catch(() => false);
+    if (sawLoading) {
+      await expect(loadingScreen.getByRole('progressbar')).toBeVisible();
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, '00-loading-screen.png')
+      });
+      logPhase('LoadingScreen visible and captured');
+    }
+    await expect(loadingScreen).toBeHidden({ timeout: 45_000 });
+    logPhase('LoadingScreen hidden');
 
     const selector = page.getByTestId('archetype-selector');
     await expect(selector).toBeVisible();
@@ -400,7 +475,7 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
     await expect(audioToggle).toHaveAttribute('data-voice-port', 'ready');
     await expect(audioToggle).toHaveAttribute('data-audio-initialized', 'true');
 
-    // 6. R3: Wait for all required CC0 .glb models to load with HTTP 200
+    // 6. R2/R3/R4/R5: Verify all required CC0 .glb models, .webp PBR/ocean textures, and HDRI returned HTTP 200
     await expect
       .poll(
         () => REQUIRED_GLBS.filter((name) => glbStatuses.get(name) !== 200),
@@ -416,6 +491,28 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
       expect(status, `Expected ${filename} to return HTTP 200`).toBe(200);
     }
 
+    await expect
+      .poll(
+        () => REQUIRED_WEBP_TEXTURES.filter((rel) => assetStatuses.get(rel) !== 200),
+        {
+          message: 'Expected all required .webp PBR & ocean textures to load with HTTP 200',
+          timeout: 45_000,
+          intervals: [250]
+        }
+      )
+      .toEqual([]);
+
+    await expect
+      .poll(
+        () => assetStatuses.get(REQUIRED_HDRI),
+        {
+          message: `Expected ${REQUIRED_HDRI} to load with HTTP 200`,
+          timeout: 45_000,
+          intervals: [250]
+        }
+      )
+      .toBe(200);
+
     // Wait for player capsule to settle grounded on terrain and verify R1 spawn eye height
     await expect
       .poll(
@@ -427,16 +524,16 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
         }
       )
       .toBe(true);
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
 
     const spawnTelemetry = await readTelemetry(page);
     assertEyeHeight(spawnTelemetry, 'At spawn');
 
-    // Screenshot 1: Spawn overlooking Porzh-Gwenn hamlet, quay, cottage, and moored barque
+    // Screenshot 1: Starting harbor view (barque, dock, cottage, NPCs, ocean)
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, '01-spawn-quay-barque.png')
+      path: path.join(SCREENSHOT_DIR, '01-harbor-spawn-view.png')
     });
-    logPhase('Screenshot 1 captured + GLBs loaded');
+    logPhase('Screenshot 1 captured + GLBs/WebPs/HDRI verified HTTP 200');
 
     // 7. R1 Movement verification: AZERTY (ZQSD), QWERTY (WASD), and Arrow keys
     // AZERTY (KeyZ, KeyQ, KeyS, KeyD)
@@ -489,9 +586,9 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
     expect(preCapMatch).not.toBeNull();
     const preCapDeg = Number(preCapMatch![1]);
 
-    // Turn camera toward moorland, boulders, foliage, and Chapelle Saint-Tugen headland
+    // Turn camera toward moorland, coastal flora, rocks, and Chapelle Saint-Tugen headland
     await rotateCamera(page, box!, 650, -10);
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(200);
 
     const postLookTelemetry = await readTelemetry(page);
     expect(Math.abs(postLookTelemetry.yaw - preLookTelemetry.yaw)).toBeGreaterThan(0.1);
@@ -518,35 +615,45 @@ test.describe('Penn-ar-Bed Vertical Slice Acceptance E2E', () => {
     expect(postCapMatch).not.toBeNull();
     expect(angularDiffDeg(Number(postCapMatch![1]), expectedPostDeg)).toBeLessThanOrEqual(2);
 
-    // Screenshot 2: Overcast Breton moorland, boulders, heather/gorse/grass foliage, and Chapelle Saint-Tugen
+    // Screenshot 2: Coastal flora/rocks/cliffs + moorland (Poly Haven photogrammetric vegetation & rocks)
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, '02-moorland-chapel-foliage.png')
+      path: path.join(SCREENSHOT_DIR, '02-coastal-flora-rocks.png')
     });
-    logPhase('Mouse look + Screenshot 2 verified');
+    logPhase('Mouse look + Screenshot 2 (coastal flora/rocks) verified');
 
-    // Turn cleanly back toward Porzh-Gwenn quay / Yannig / cottage and advance closer for close-up inspection
+    // Turn slightly left toward Chapelle Saint-Tugen headland & triplanar cliff slopes
+    await rotateCamera(page, box!, -180, 0);
+    await page.waitForTimeout(150);
+
+    // Screenshot 3: Terrain 4-layer splatmap & triplanar cliff slopes + chapel headland
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, '03-terrain-splatmap-cliffs.png')
+    });
+    logPhase('Screenshot 3 (terrain splatmap + triplanar cliffs) captured');
+
+    // Turn back toward Porzh-Gwenn quay / cottage / barque and advance down the track
     await rotateTowardYaw(page, box!, spawnTelemetry.yaw);
     await page.waitForTimeout(150);
     logPhase('Rotated back toward quay');
 
-    const approachQuay = await moveWithKey(page, 'KeyW', 6.0, 30_000, true);
-    assertEyeHeight(approachQuay.end, 'Approaching Porzh-Gwenn quay');
+    const approachQuay = await moveWithKey(page, 'KeyW', 8.5, 40_000, true);
+    assertEyeHeight(approachQuay.end, 'At Porzh-Gwenn quay waterfront');
 
-    // Screenshot 3: Close-up overlooking Yannig ar Bleiz, cottage, quay masonry, and moored barque
+    // Screenshot 4: Harbor close-up (Yannig, stone+slate cottage, harbor lantern, pier, moored barque)
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, '03-quay-yannig-cottage.png')
+      path: path.join(SCREENSHOT_DIR, '04-quay-yannig-cottage-barque.png')
     });
-    logPhase('Screenshot 3 captured');
+    logPhase('Screenshot 4 (quay/cottage/barque) captured');
 
-    // Advance closer onto quay / waterfront
-    const waterfrontStep = await moveWithKey(page, 'KeyW', 5.0, 30_000, true);
-    assertEyeHeight(waterfrontStep.end, 'At Porzh-Gwenn waterfront');
+    // Pan slightly toward the moored barque, sea stacks & open bay for ocean waves, foam & reflections
+    await rotateTowardYaw(page, box!, Math.PI + 0.45);
+    await page.waitForTimeout(200);
 
-    // Screenshot 4: Close-up near quay pier, lantern post, bollards, and moored barque
+    // Screenshot 5: Headland / sea stacks / moored barque / ocean waves + foam + HDRI reflections
     await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, '04-quay-barque-closeup.png')
+      path: path.join(SCREENSHOT_DIR, '05-ocean-seastacks-headland.png')
     });
-    logPhase('Screenshot 4 captured');
+    logPhase('Screenshot 5 (ocean waves + foam + reflections + sea stacks) captured');
 
     // 9. Gameplay controls & UI screens
     // [L] toggles lantern (Éteinte -> Allumée -> Éteinte -> Allumée)

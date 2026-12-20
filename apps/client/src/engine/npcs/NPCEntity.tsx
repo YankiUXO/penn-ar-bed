@@ -109,28 +109,22 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
     let localMixer: THREE.AnimationMixer | null = null;
     const clonedMaterials: THREE.Material[] = [];
 
-    const muteNpcMaterial = (rawMat: THREE.Material): THREE.Material => {
+    const preserveNpcPbrMaterial = (rawMat: THREE.Material): THREE.Material => {
       const mat = rawMat.clone();
       clonedMaterials.push(mat);
       if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const stdMat = mat as THREE.MeshStandardMaterial;
         const matName = stdMat.name.toLowerCase();
-        if (matName === 'red') {
-          stdMat.color.set('#47535b');
+        if (stdMat.map) {
+          // Preserve Poly Haven 1K PBR diffuse/normal/roughness maps and natural tints
+          stdMat.envMapIntensity = 0.72;
+        } else if (matName === 'gold' || matName === 'metal') {
+          stdMat.envMapIntensity = 0.85;
         } else {
-          const hsl = { h: 0, s: 0, l: 0 };
-          stdMat.color.getHSL(hsl);
-          if (hsl.s > 0.32) {
-            hsl.s *= 0.42;
-            if (matName !== 'skin') {
-              hsl.l = THREE.MathUtils.lerp(hsl.l, 0.24, 0.2);
-            }
-            stdMat.color.setHSL(hsl.h, hsl.s, hsl.l);
-          }
+          stdMat.roughness = Math.max(stdMat.roughness, 0.72);
+          stdMat.metalness = Math.min(stdMat.metalness, 0.05);
+          stdMat.envMapIntensity = 0.65;
         }
-        stdMat.roughness = Math.max(stdMat.roughness, 0.82);
-        stdMat.metalness = Math.min(stdMat.metalness, 0.05);
-        stdMat.envMapIntensity = 0.6;
         stdMat.needsUpdate = true;
       }
       return mat;
@@ -144,9 +138,9 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
             if (Array.isArray(mesh.material)) {
-              mesh.material = mesh.material.map(muteNpcMaterial);
+              mesh.material = mesh.material.map(preserveNpcPbrMaterial);
             } else if (mesh.material) {
-              mesh.material = muteNpcMaterial(mesh.material);
+              mesh.material = preserveNpcPbrMaterial(mesh.material);
             }
           }
         });

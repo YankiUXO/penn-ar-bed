@@ -10,7 +10,7 @@ import {
   createVoicePort,
   type VoicePort
 } from '../audio';
-import { AssetManager } from '../engine/assets/AssetManager';
+import { AssetManager, type AssetPreloadProgress } from '../engine/assets/AssetManager';
 import { Atmosphere } from '../engine/environment/Atmosphere';
 import { Foliage } from '../engine/environment/Foliage';
 import { Hamlet } from '../engine/environment/Hamlet';
@@ -35,6 +35,7 @@ import { DialoguePanel } from '../ui/DialoguePanel';
 import { DiceOverlay } from '../ui/DiceOverlay';
 import { HUD } from '../ui/HUD';
 import { JournalPanel } from '../ui/JournalPanel';
+import { LoadingScreen } from '../ui/LoadingScreen';
 import { InputManager } from './InputManager';
 
 interface AudioBridgeProps {
@@ -150,9 +151,57 @@ export function App() {
   );
   const [audioMuted, setAudioMuted] = useState<boolean>(() => audioEngine.isMuted());
   const [voicePort, setVoicePort] = useState<VoicePort>(() => createVoicePort('noop'));
+  const [preloadState, setPreloadState] = useState<AssetPreloadProgress>({
+    loaded: 0,
+    total: 1,
+    progress: 0,
+    currentLabel: 'Initialisation du havre...',
+    ready: false,
+    errors: []
+  });
+  const [bypassLoadErrors, setBypassLoadErrors] = useState(false);
+
+  const assetsReady =
+    preloadState.ready && (preloadState.errors.length === 0 || bypassLoadErrors);
 
   useEffect(() => {
-    void AssetManager.loadManifest();
+    let cancelled = false;
+    void AssetManager.preloadWorldAssets((state) => {
+      if (!cancelled) {
+        setPreloadState(state);
+      }
+    }).then((finalState) => {
+      if (!cancelled) {
+        setPreloadState(finalState);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleRetryPreload = useCallback(() => {
+    setBypassLoadErrors(false);
+    setPreloadState({
+      loaded: 0,
+      total: 1,
+      progress: 0,
+      currentLabel: 'Nouvelle tentative de chargement...',
+      ready: false,
+      errors: []
+    });
+    void AssetManager.preloadWorldAssets(
+      (state) => {
+        setPreloadState(state);
+      },
+      { forceRetry: true }
+    ).then((finalState) => {
+      setPreloadState(finalState);
+    });
+  }, []);
+
+  const handleContinueAfterErrors = useCallback(() => {
+    setBypassLoadErrors(true);
   }, []);
 
   useEffect(() => {
@@ -232,6 +281,14 @@ export function App() {
       </Canvas>
 
       <InputManager onInteractTarget={handleInteractTarget} />
+
+      {!assetsReady && (
+        <LoadingScreen
+          progress={preloadState}
+          onRetry={handleRetryPreload}
+          onContinue={handleContinueAfterErrors}
+        />
+      )}
 
       {phase === 'archetype_select' && <ArchetypeSelector />}
 

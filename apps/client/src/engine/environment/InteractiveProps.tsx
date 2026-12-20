@@ -589,13 +589,26 @@ export function InteractiveProps() {
         group.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
-            const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-            if (
-              mat &&
-              mat.name === 'beacon_indicator' &&
-              (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map((m) => {
+                if (
+                  m &&
+                  m.name === 'beacon_indicator' &&
+                  (m as THREE.MeshStandardMaterial).isMeshStandardMaterial
+                ) {
+                  const cloned = (m as THREE.MeshStandardMaterial).clone();
+                  clonedMaterials.push(cloned);
+                  boundBeaconMat = cloned;
+                  return cloned;
+                }
+                return m;
+              });
+            } else if (
+              mesh.material &&
+              mesh.material.name === 'beacon_indicator' &&
+              (mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial
             ) {
-              const cloned = (mat as THREE.MeshStandardMaterial).clone();
+              const cloned = (mesh.material as THREE.MeshStandardMaterial).clone();
               clonedMaterials.push(cloned);
               mesh.material = cloned;
               boundBeaconMat = cloned;

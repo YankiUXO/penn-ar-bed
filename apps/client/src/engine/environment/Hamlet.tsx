@@ -121,12 +121,16 @@ function normalizeHamletMaterials(
 
       if (mat instanceof THREE.MeshStandardMaterial) {
         const name = (mat.name || '').toLowerCase();
+        const hasDiffuseMap = Boolean(mat.map);
+        const hasRoughMap = Boolean(mat.roughnessMap);
+        const hasMetalMap = Boolean(mat.metalnessMap);
 
         if (name.includes('bulb')) {
           mat.color.set('#ffd58a');
           mat.emissive.set('#ff9d3b');
           mat.emissiveIntensity = 2.2;
           mat.roughness = 0.25;
+          mat.metalness = 0;
           mat.toneMapped = false;
         } else if (name.includes('glass')) {
           mat.transparent = true;
@@ -139,14 +143,25 @@ function normalizeHamletMaterials(
           mat.metalness = 0.05;
           mat.roughness = 0.35;
         } else if (name.includes('bell')) {
-          mat.color.set('#7c6b42');
-          mat.metalness = 0.78;
-          mat.roughness = 0.42;
-          mat.envMapIntensity = 0.85;
+          if (hasDiffuseMap) {
+            mat.envMapIntensity = 0.85;
+          } else {
+            mat.metalness = Math.max(mat.metalness ?? 0.84, 0.78);
+            if (!hasRoughMap) {
+              mat.roughness = Math.min(mat.roughness ?? 0.42, 0.48);
+            }
+            mat.envMapIntensity = 0.85;
+          }
         } else if (name.includes('rooftiles')) {
-          mat.color.set('#38434c');
-          mat.metalness = 0.08;
-          mat.roughness = 0.68;
+          if (!hasDiffuseMap) {
+            mat.color.set('#4c565e');
+          }
+          if (!hasMetalMap) {
+            mat.metalness = 0.04;
+          }
+          if (!hasRoughMap) {
+            mat.roughness = 0.72;
+          }
           mat.envMapIntensity = 0.75;
         } else if (
           isChapelAsset ||
@@ -155,35 +170,57 @@ function normalizeHamletMaterials(
           name.includes('marble') ||
           name.includes('plaster') ||
           name.includes('modular_fort') ||
-          name.includes('rock')
+          name.includes('rock') ||
+          name.includes('coast_land_rocks') ||
+          name.includes('altar')
         ) {
           mat.emissive.set('#000000');
           mat.emissiveIntensity = 0;
-          mat.metalness = 0.02;
-          mat.roughness = Math.max(mat.roughness ?? 0.88, 0.86);
-          mat.envMapIntensity = 0.58;
-          mat.color.lerp(WEATHERED_GRANITE_TINT, isChapelAsset || name.includes('modular_fort') ? 0.55 : 0.35);
-          const hsl = { h: 0, s: 0, l: 0 };
-          mat.color.getHSL(hsl);
-          if (hsl.s > 0.08) {
-            mat.color.setHSL(hsl.h, 0.06, Math.min(hsl.l, 0.56));
+          if (!hasMetalMap) {
+            mat.metalness = 0.02;
+          }
+          if (!hasRoughMap) {
+            mat.roughness = Math.max(mat.roughness ?? 0.88, 0.86);
+          }
+          mat.envMapIntensity = 0.68;
+          if (!hasDiffuseMap) {
+            mat.color.lerp(
+              WEATHERED_GRANITE_TINT,
+              isChapelAsset || name.includes('modular_fort') ? 0.45 : 0.25
+            );
           }
         } else if (
           name.includes('wood') ||
           name.includes('pier') ||
-          name.includes('barrel')
+          name.includes('barrel') ||
+          name.includes('timber') ||
+          name.includes('oak') ||
+          name.includes('lantern') ||
+          name.includes('street_lamp') ||
+          name.includes('brass')
         ) {
           mat.emissive.set('#000000');
           mat.emissiveIntensity = 0;
-          mat.metalness = 0.03;
-          mat.roughness = Math.max(mat.roughness ?? 0.88, 0.84);
-          mat.envMapIntensity = 0.6;
+          if (!hasMetalMap) {
+            mat.metalness = 0.03;
+          }
+          if (!hasRoughMap) {
+            mat.roughness = Math.max(mat.roughness ?? 0.86, 0.82);
+          }
+          mat.envMapIntensity = 0.72;
         } else {
           mat.emissive.set('#000000');
           mat.emissiveIntensity = 0;
-          mat.metalness = Math.min(mat.metalness ?? 0.04, 0.08);
-          mat.roughness = Math.max(mat.roughness ?? 0.85, 0.8);
-          mat.color.lerp(WEATHERED_GRANITE_TINT, 0.25);
+          if (!hasMetalMap) {
+            mat.metalness = Math.min(mat.metalness ?? 0.04, 0.08);
+          }
+          if (!hasRoughMap) {
+            mat.roughness = Math.max(mat.roughness ?? 0.85, 0.8);
+          }
+          if (!hasDiffuseMap) {
+            mat.color.lerp(WEATHERED_GRANITE_TINT, 0.25);
+          }
+          mat.envMapIntensity = 0.68;
         }
         mat.needsUpdate = true;
       }
@@ -217,6 +254,10 @@ interface LoadedHamletModels {
   quayBollardB: THREE.Group;
   quayBollardC: THREE.Group;
   quayLanternPost: THREE.Group;
+  harborLanternQuay: THREE.Group;
+  harborLanternChapel: THREE.Group;
+  harborLanternCottage: THREE.Group;
+  cottageBarrel: THREE.Group;
   cottageHouse: THREE.Group;
   seaStackWest: THREE.Group;
   seaStackEast: THREE.Group;
@@ -233,6 +274,7 @@ export function Hamlet() {
     return {
       chapelY: getTerrainHeight(POI_COORDS.chapel.x, POI_COORDS.chapel.z),
       cottageY: getTerrainHeight(6.5, -12.5),
+      cottageBarrelY: getTerrainHeight(3.6, -10.2),
       coveStackWestY: getTerrainHeight(46, -5),
       coveStackEastY: getTerrainHeight(69, -8),
       coveWreckY: getTerrainHeight(54, -15),
@@ -267,12 +309,16 @@ export function Hamlet() {
       loadNormalized('quay_pier'),
       loadNormalized('quay_pier'),
       loadNormalized('quay_bollard'),
-      loadNormalized('quay_bollard'),
+      loadNormalized('quay_bollard_b'),
       loadNormalized('quay_bollard'),
       loadNormalized('quay_lantern_post'),
+      loadNormalized('harbor_lantern'),
+      loadNormalized('harbor_lantern'),
+      loadNormalized('harbor_lantern'),
+      loadNormalized('quay_bollard_b'),
       loadNormalized('cottage_house'),
       loadNormalized('sea_stack'),
-      loadNormalized('sea_stack'),
+      loadNormalized('sea_stack_b'),
       loadNormalized('wreck_hull'),
       loadNormalized('bell_tower'),
       loadNormalized('bronze_bell'),
@@ -299,6 +345,10 @@ export function Hamlet() {
           quayBollardB,
           quayBollardC,
           quayLanternPost,
+          harborLanternQuay,
+          harborLanternChapel,
+          harborLanternCottage,
+          cottageBarrel,
           cottageHouse,
           seaStackWest,
           seaStackEast,
@@ -328,6 +378,10 @@ export function Hamlet() {
             quayBollardB,
             quayBollardC,
             quayLanternPost,
+            harborLanternQuay,
+            harborLanternChapel,
+            harborLanternCottage,
+            cottageBarrel,
             cottageHouse,
             seaStackWest,
             seaStackEast,
@@ -443,6 +497,14 @@ export function Hamlet() {
               {/* Weathered stone altar */}
               <primitive object={models.chapelAltar} position={[0, 0, -4.3]} />
 
+              {/* Hurricane brass lantern resting on chapel stone altar */}
+              <primitive
+                object={models.harborLanternChapel}
+                position={[0.76, 1.145, -4.3]}
+                rotation={[0, -0.45, 0]}
+                scale={1.2}
+              />
+
               {/* Fallen nave stone block */}
               <primitive
                 object={models.chapelFallenStone}
@@ -452,6 +514,14 @@ export function Hamlet() {
               />
             </>
           )}
+
+          <pointLight
+            position={[0.76, 1.42, -4.3]}
+            color="#ffaa4c"
+            intensity={0.95}
+            distance={7}
+            decay={2}
+          />
         </group>
       </RigidBody>
 
@@ -480,10 +550,18 @@ export function Hamlet() {
             <primitive object={models.quayPierSouth} position={[0, QUAY_BOUNDS.deckY, 4.0]} />
             <primitive object={models.quayPierNorth} position={[0, QUAY_BOUNDS.deckY, 10.5]} />
 
-            {/* Harbor mooring bollards / casks */}
+            {/* Harbor mooring bollards / oak casks (barrel01 & barrel02 variants) */}
             <primitive object={models.quayBollardA} position={[-2.45, QUAY_BOUNDS.deckY, 11.8]} />
             <primitive object={models.quayBollardB} position={[2.45, QUAY_BOUNDS.deckY, 11.8]} />
             <primitive object={models.quayBollardC} position={[2.45, QUAY_BOUNDS.deckY, 5.5]} />
+
+            {/* Brass & glass hurricane lantern resting on the quay cask */}
+            <primitive
+              object={models.harborLanternQuay}
+              position={[2.45, QUAY_BOUNDS.deckY + 0.805, 5.5]}
+              rotation={[0, -0.6, 0]}
+              scale={1.25}
+            />
 
             {/* Harbor lantern post with integrated bulb/glass */}
             <primitive object={models.quayLanternPost} position={[-2.45, QUAY_BOUNDS.deckY, 1.5]} />
@@ -497,14 +575,45 @@ export function Hamlet() {
           distance={14}
           decay={2}
         />
+        <pointLight
+          position={[2.45, QUAY_BOUNDS.deckY + 1.08, 5.5]}
+          color="#ffaa4c"
+          intensity={1.1}
+          distance={8}
+          decay={2}
+        />
       </RigidBody>
 
-      {/* Yannig's boatwright cottage at (6.5, -12.5) */}
+      {/* Yannig's boatwright cottage at (6.5, -12.5) + porch cask lantern */}
       <RigidBody type="fixed" colliders={false} name="yannig-cottage">
         <group position={[6.5, elevations.cottageY, -12.5]} rotation={[0, -0.35, 0]}>
           <CuboidCollider position={[0, 2.0, 0]} args={[3.15, 2.0, 2.4]} />
           {models && <primitive object={models.cottageHouse} />}
         </group>
+
+        <CuboidCollider position={[3.6, elevations.cottageBarrelY + 0.41, -10.2]} args={[0.34, 0.41, 0.34]} />
+        {models && (
+          <>
+            <primitive
+              object={models.cottageBarrel}
+              position={[3.6, elevations.cottageBarrelY, -10.2]}
+              rotation={[0, 0.5, 0]}
+            />
+            <primitive
+              object={models.harborLanternCottage}
+              position={[3.6, elevations.cottageBarrelY + 0.805, -10.2]}
+              rotation={[0, -0.35, 0]}
+              scale={1.25}
+            />
+          </>
+        )}
+        <pointLight
+          position={[3.6, elevations.cottageBarrelY + 1.08, -10.2]}
+          color="#ffaa4c"
+          intensity={1.1}
+          distance={8}
+          decay={2}
+        />
       </RigidBody>
 
       {/* Rising woodsmoke plume from Yannig's cottage chimney */}
@@ -540,7 +649,7 @@ export function Hamlet() {
               object={models.seaStackEast}
               position={[69, elevations.coveStackEastY - 1.5, -8]}
               rotation={[-0.06, 1.2, 0.08]}
-              scale={1.15}
+              scale={1.25}
             />
             <primitive
               object={models.wreckHull}
