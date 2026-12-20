@@ -27,7 +27,7 @@ export class GeminiProvider implements LLMProvider {
       throw new Error('GeminiProvider requires a non-empty GEMINI_API_KEY');
     }
     this.apiKey = options.apiKey.trim();
-    this.model = options.model || 'gemini-2.5-flash';
+    this.model = options.model || 'gemini-3.5-flash-lite';
     this.timeoutMs = options.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
     this.vertexExpress = Boolean(options.vertexExpress);
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;

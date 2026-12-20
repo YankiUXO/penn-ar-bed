@@ -75,7 +75,12 @@ export function AiSettingsModal() {
     const current = getByokConfig();
     setSavedConfig(current);
     setApiKeyInput(current?.apiKey ?? '');
-    setModel(current?.model ?? DEFAULT_GEMINI_MODEL);
+    const savedModel = current?.model;
+    const validModel =
+      savedModel && (GEMINI_MODEL_OPTIONS as readonly string[]).includes(savedModel)
+        ? savedModel
+        : DEFAULT_GEMINI_MODEL;
+    setModel(validModel);
     setEndpointMode(current?.endpointMode ?? 'auto');
     setPersist(current?.persist ?? false);
     setStatusMessage(null);

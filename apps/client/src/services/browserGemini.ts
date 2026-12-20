@@ -40,8 +40,12 @@ export interface ByokConnectionTestResult {
   error?: string;
 }
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-export const GEMINI_MODEL_OPTIONS = ['gemini-2.5-flash', 'gemini-2.0-flash'] as const;
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_MODEL_OPTIONS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash'
+] as const;
 
 const CONFIG_STORAGE_KEY = 'penn-ar-bed:byok:gemini-config';
 const NPC_MEM_PREFIX = 'penn-ar-bed:npc-mem:';

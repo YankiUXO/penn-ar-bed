@@ -45,7 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     llmProvider: normalizeProvider(env.LLM_PROVIDER),
     geminiApiKey: env.GEMINI_API_KEY?.trim() ?? '',
-    geminiModel: env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+    geminiModel: env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     openaiApiKey: env.OPENAI_API_KEY?.trim() ?? '',
     openaiModel: env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
     anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() ?? '',
