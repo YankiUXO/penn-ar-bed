@@ -8,6 +8,7 @@ import {
   type WeatherType
 } from '@penn-ar-bed/shared';
 import { CAMERA_YAW_EVENT, SPAWN_CAMERA_YAW } from '../engine/player/FPSController';
+import { hasByokApiKey } from '../services/browserGemini';
 import { useGameStore, type PointOfSail } from '../state/gameStore';
 
 const WEATHER_LABELS: Record<WeatherType, string> = {
@@ -210,6 +211,31 @@ export function HUD() {
               style={quickButtonStyle}
             >
               [{keyboardLayout.toUpperCase()}]
+            </button>
+            <button
+              type="button"
+              data-testid="hud-btn-ai"
+              onClick={() => setOpenPanel(openPanel === 'ai_settings' ? 'none' : 'ai_settings')}
+              title="Configurer la clé API Gemini (BYOK)"
+              style={{
+                ...quickButtonStyle,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                borderColor: hasByokApiKey()
+                  ? 'rgba(88, 185, 130, 0.65)'
+                  : 'rgba(201, 169, 110, 0.4)'
+              }}
+            >
+              <span
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  background: hasByokApiKey() ? '#58b982' : '#7b8e99'
+                }}
+              />
+              [IA]
             </button>
           </div>
         </div>

@@ -30,8 +30,28 @@ export class GeminiProvider implements LLMProvider {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
+  isVertexExpressKey(): boolean {
+    return this.apiKey.trim().startsWith('AQ.');
+  }
+
   getEndpointUrl(): string {
-    return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`;
+    const encodedModel = encodeURIComponent(this.model);
+    if (this.isVertexExpressKey()) {
+      return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent?key=${encodeURIComponent(this.apiKey.trim())}`;
+    }
+    return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
+  }
+
+  buildRequestHeaders(): Record<string, string> {
+    if (this.isVertexExpressKey()) {
+      return {
+        'Content-Type': 'application/json'
+      };
+    }
+    return {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': this.apiKey
+    };
   }
 
   buildRequestPayload(systemPrompt: string, userPrompt: string): Record<string, unknown> {
@@ -58,10 +78,7 @@ export class GeminiProvider implements LLMProvider {
       this.getEndpointUrl(),
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': this.apiKey
-        },
+        headers: this.buildRequestHeaders(),
         body: JSON.stringify(payload)
       },
       this.timeoutMs,

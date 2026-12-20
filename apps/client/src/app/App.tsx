@@ -26,7 +26,9 @@ import type { InteractionTarget } from '../engine/player/InteractionRay';
 import { Lantern } from '../engine/player/Lantern';
 import { SpellsVFX } from '../engine/player/SpellsVFX';
 import { aiClient } from '../services/aiClient';
+import { hasByokApiKey } from '../services/browserGemini';
 import { useGameStore } from '../state/gameStore';
+import { AiSettingsModal } from '../ui/AiSettingsModal';
 import { ArchetypeSelector } from '../ui/ArchetypeSelector';
 import { CharacterSheet } from '../ui/CharacterSheet';
 import { DialoguePanel } from '../ui/DialoguePanel';
@@ -137,6 +139,8 @@ async function syncRumorsFromServer(sessionId: string): Promise<void> {
 
 export function App() {
   const phase = useGameStore((s) => s.phase);
+  const openPanel = useGameStore((s) => s.openPanel);
+  const setOpenPanel = useGameStore((s) => s.setOpenPanel);
   const sessionId = useGameStore((s) => s.sessionId);
   const notification = useGameStore((s) => s.notification);
   const setNotification = useGameStore((s) => s.setNotification);
@@ -239,6 +243,37 @@ export function App() {
           <JournalPanel />
           <DialoguePanel />
         </>
+      )}
+
+      <AiSettingsModal />
+
+      {phase === 'archetype_select' && (
+        <button
+          type="button"
+          data-testid="title-btn-ai"
+          onClick={() => setOpenPanel(openPanel === 'ai_settings' ? 'none' : 'ai_settings')}
+          title="Configurer la clé API Gemini (BYOK)"
+          style={{
+            position: 'absolute',
+            top: '124px',
+            right: '16px',
+            zIndex: 35,
+            background: 'rgba(12, 19, 24, 0.82)',
+            color: hasByokApiKey() ? '#7fd8a6' : '#e5d4b3',
+            border: hasByokApiKey()
+              ? '1px solid rgba(88, 185, 130, 0.58)'
+              : '1px solid rgba(201, 169, 110, 0.42)',
+            borderRadius: '6px',
+            padding: '5px 10px',
+            fontSize: '11px',
+            cursor: 'pointer',
+            fontFamily: 'inherit',
+            backdropFilter: 'blur(4px)',
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.4)'
+          }}
+        >
+          {hasByokApiKey() ? 'IA : Gemini' : 'IA : Configurer'}
+        </button>
       )}
 
       <button

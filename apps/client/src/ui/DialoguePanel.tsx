@@ -5,6 +5,7 @@ import {
   toPlayerSummary
 } from '@penn-ar-bed/shared';
 import { evaluateDialogue, resolveDialogue } from '../services/aiClient';
+import { hasByokApiKey } from '../services/browserGemini';
 import { useGameStore } from '../state/gameStore';
 
 interface NpcMeta {
@@ -80,6 +81,7 @@ export function DialoguePanel() {
   const character = useGameStore((s) => s.character);
   const worldState = useGameStore((s) => s.worldState);
   const closeDialogue = useGameStore((s) => s.closeDialogue);
+  const setOpenPanel = useGameStore((s) => s.setOpenPanel);
   const setActiveDialogue = useGameStore((s) => s.setActiveDialogue);
   const triggerSkillCheck = useGameStore((s) => s.triggerSkillCheck);
   const applyMutations = useGameStore((s) => s.applyMutations);
@@ -449,6 +451,26 @@ export function DialoguePanel() {
               >
                 Humeur : {moodInfo.label}
               </span>
+              <button
+                type="button"
+                data-testid="dialogue-ai-badge"
+                onClick={() => setOpenPanel('ai_settings')}
+                title="Configurer la clé API Gemini (BYOK)"
+                style={{
+                  fontSize: '11px',
+                  padding: '2px 8px',
+                  borderRadius: '4px',
+                  background: 'rgba(18, 28, 35, 0.9)',
+                  border: hasByokApiKey()
+                    ? '1px solid rgba(88, 185, 130, 0.65)'
+                    : '1px solid rgba(150, 170, 180, 0.4)',
+                  color: hasByokApiKey() ? '#7fd8a6' : '#a8bac2',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit'
+                }}
+              >
+                {hasByokApiKey() ? 'IA : Gemini' : 'IA : Mock'}
+              </button>
             </div>
             <div style={{ fontSize: '12px', color: '#8ab4c4', marginTop: '4px' }}>
               {meta.role} · {meta.factionLabel}

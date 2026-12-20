@@ -14,6 +14,12 @@ import {
   type WorldState
 } from '@penn-ar-bed/shared';
 
+import {
+  evaluateDialogueWithByok,
+  hasByokApiKey,
+  resolveDialogueWithByok
+} from './browserGemini';
+
 interface StoredSession {
   worldState: WorldState;
   character: Character | null;
@@ -192,6 +198,9 @@ async function withStaticFallback<T>(
 }
 
 export async function checkHealth(): Promise<{ ok: boolean; provider?: string }> {
+  if (hasByokApiKey() && isStaticMode()) {
+    return { ok: true, provider: 'gemini-byok' };
+  }
   if (isStaticMode()) {
     return { ok: true, provider: 'mock-browser' };
   }
@@ -206,7 +215,10 @@ export async function checkHealth(): Promise<{ ok: boolean; provider?: string }>
     return ok ? { ok: true, provider: data.provider } : { ok: false };
   } catch (err) {
     if (err instanceof StaticFallbackError) {
-      return { ok: true, provider: 'mock-browser' };
+      return {
+        ok: true,
+        provider: hasByokApiKey() ? 'gemini-byok' : 'mock-browser'
+      };
     }
     return { ok: false };
   }
@@ -215,6 +227,18 @@ export async function checkHealth(): Promise<{ ok: boolean; provider?: string }>
 export async function evaluateDialogue(
   req: EvaluateDialogueRequest
 ): Promise<EvaluateDialogueResponse> {
+  if (hasByokApiKey()) {
+    try {
+      return await evaluateDialogueWithByok(req);
+    } catch (err) {
+      console.warn(
+        '[Penn-ar-Bed] Gemini BYOK evaluateDialogue failed, falling back to local mock:',
+        err
+      );
+      return evaluateDialogueResponseSchema.parse(evaluateMockDialogue(req));
+    }
+  }
+
   return withStaticFallback(
     async () => {
       const data = await requestJson<unknown>('/api/dialogue/evaluate', {
@@ -230,6 +254,18 @@ export async function evaluateDialogue(
 export async function resolveDialogue(
   req: ResolveDialogueRequest
 ): Promise<ResolveDialogueResponse> {
+  if (hasByokApiKey()) {
+    try {
+      return await resolveDialogueWithByok(req);
+    } catch (err) {
+      console.warn(
+        '[Penn-ar-Bed] Gemini BYOK resolveDialogue failed, falling back to local mock:',
+        err
+      );
+      return resolveDialogueResponseSchema.parse(resolveMockDialogue(req));
+    }
+  }
+
   return withStaticFallback(
     async () => {
       const data = await requestJson<unknown>('/api/dialogue/resolve', {

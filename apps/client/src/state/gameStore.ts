@@ -30,7 +30,7 @@ import type { InteractionTarget } from '../engine/player/InteractionRay';
 import { eventBus, type DiceRollDisplay } from './eventBus';
 
 export type GamePhase = 'archetype_select' | 'playing';
-export type OpenPanel = 'none' | 'character' | 'journal' | 'dialogue';
+export type OpenPanel = 'none' | 'character' | 'journal' | 'dialogue' | 'ai_settings';
 export type KeyboardLayout = 'azerty' | 'qwerty';
 export type PointOfSail = 'no_go' | 'close_hauled' | 'beam_reach' | 'broad_reach' | 'running';
 
