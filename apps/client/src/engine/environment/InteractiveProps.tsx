@@ -1,7 +1,7 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { RigidBody } from '@react-three/rapier';
+import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
 import {
   LANDMARK_COORDS,
   QUAY_BOUNDS,
@@ -506,9 +506,17 @@ export function InteractiveProps() {
   const currentsRead = useGameStore((s) => s.worldState.flags.currentsRead);
   const gwelActive = useGameStore((s) => s.activeSpells.gwelRemainingSec > 0);
 
-  const chestLidRef = useRef<THREE.Group>(null);
+  const chestLidRef = useRef<THREE.Object3D | null>(null);
   const relicGroupRef = useRef<THREE.Group>(null);
-  const runeMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const runeMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const currentsBeaconMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+
+  const [steleModel, setSteleModel] = useState<THREE.Group | null>(null);
+  const [chestModel, setChestModel] = useState<THREE.Group | null>(null);
+  const [currentsModel, setCurrentsModel] = useState<THREE.Group | null>(null);
+  const [bellShrineModel, setBellShrineModel] = useState<THREE.Group | null>(null);
+  const [relicModel, setRelicModel] = useState<THREE.Group | null>(null);
+  const [mooringModel, setMooringModel] = useState<THREE.Group | null>(null);
 
   const elevations = useMemo(() => {
     return {
@@ -522,47 +530,118 @@ export function InteractiveProps() {
     };
   }, []);
 
-  const materials = useMemo(() => {
-    const granite = AssetManager.createGraniteMaterial({
-      repeat: [1, 2],
-      tint: '#858a87',
-      cacheKey: 'props-granite'
-    });
-    const darkGranite = AssetManager.createGraniteMaterial({
-      repeat: [1, 1],
-      tint: '#5f6464',
-      cacheKey: 'props-dark-granite'
-    });
-    const wood = AssetManager.createWeatheredWoodMaterial({
-      repeat: [1, 2],
-      tint: '#785f48',
-      cacheKey: 'props-wood'
-    });
-    const iron = new THREE.MeshStandardMaterial({
-      color: '#2d3136',
-      roughness: 0.52,
-      metalness: 0.78
-    });
-    const bronzeGold = new THREE.MeshStandardMaterial({
-      color: '#d4a64a',
-      emissive: '#946218',
-      emissiveIntensity: 0.45,
-      roughness: 0.28,
-      metalness: 0.85
-    });
-    const brass = new THREE.MeshStandardMaterial({
-      color: '#9c7d44',
-      roughness: 0.42,
-      metalness: 0.74
-    });
-    const beaconCloth = new THREE.MeshStandardMaterial({
-      color: '#a34832',
-      roughness: 0.82,
-      metalness: 0.04
-    });
+  useEffect(() => {
+    let cancelled = false;
+    const clonedMaterials: THREE.Material[] = [];
 
-    return { granite, darkGranite, wood, iron, bronzeGold, brass, beaconCloth };
+    AssetManager.loadGltf('runic_stele')
+      .then((group) => {
+        if (cancelled) return;
+        let boundRuneMat: THREE.MeshStandardMaterial | null = null;
+        group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map((m) => {
+                if (m && m.name === 'rune_glow' && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                  const cloned = (m as THREE.MeshStandardMaterial).clone();
+                  clonedMaterials.push(cloned);
+                  boundRuneMat = cloned;
+                  return cloned;
+                }
+                return m;
+              });
+            } else if (
+              mesh.material &&
+              mesh.material.name === 'rune_glow' &&
+              (mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial
+            ) {
+              const cloned = (mesh.material as THREE.MeshStandardMaterial).clone();
+              clonedMaterials.push(cloned);
+              mesh.material = cloned;
+              boundRuneMat = cloned;
+            }
+          }
+        });
+        runeMatRef.current = boundRuneMat;
+        setSteleModel(group);
+      })
+      .catch((err) => console.error('Failed to load runic_stele.glb', err));
+
+    AssetManager.loadGltf('smugglers_chest')
+      .then((group) => {
+        if (cancelled) return;
+        const lid = group.getObjectByName('treasure_chest_lid') ?? null;
+        chestLidRef.current = lid;
+        if (lid) {
+          lid.rotation.x = useGameStore.getState().worldState.flags.chestOpened
+            ? -Math.PI * 0.58
+            : 0;
+        }
+        setChestModel(group);
+      })
+      .catch((err) => console.error('Failed to load smugglers_chest.glb', err));
+
+    AssetManager.loadGltf('currents_marker')
+      .then((group) => {
+        if (cancelled) return;
+        let boundBeaconMat: THREE.MeshStandardMaterial | null = null;
+        group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+            if (
+              mat &&
+              mat.name === 'beacon_indicator' &&
+              (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial
+            ) {
+              const cloned = (mat as THREE.MeshStandardMaterial).clone();
+              clonedMaterials.push(cloned);
+              mesh.material = cloned;
+              boundBeaconMat = cloned;
+            }
+          }
+        });
+        currentsBeaconMatRef.current = boundBeaconMat;
+        setCurrentsModel(group);
+      })
+      .catch((err) => console.error('Failed to load currents_marker.glb', err));
+
+    AssetManager.loadGltf('bell_shrine')
+      .then((group) => {
+        if (!cancelled) setBellShrineModel(group);
+      })
+      .catch((err) => console.error('Failed to load bell_shrine.glb', err));
+
+    AssetManager.loadGltf('relic_ys')
+      .then((group) => {
+        if (!cancelled) setRelicModel(group);
+      })
+      .catch((err) => console.error('Failed to load relic_ys.glb', err));
+
+    AssetManager.loadGltf('mooring_chain')
+      .then((group) => {
+        if (!cancelled) setMooringModel(group);
+      })
+      .catch((err) => console.error('Failed to load mooring_chain.glb', err));
+
+    return () => {
+      cancelled = true;
+      for (const mat of clonedMaterials) {
+        mat.dispose();
+      }
+      chestLidRef.current = null;
+      runeMatRef.current = null;
+      currentsBeaconMatRef.current = null;
+    };
   }, []);
+
+  useEffect(() => {
+    if (currentsBeaconMatRef.current) {
+      currentsBeaconMatRef.current.emissive.set(currentsRead ? '#4e8a94' : '#000000');
+      currentsBeaconMatRef.current.emissiveIntensity = currentsRead ? 0.35 : 0;
+    }
+  }, [currentsModel, currentsRead]);
 
   const targets = useMemo<{
     stele: InteractionTarget;
@@ -581,10 +660,9 @@ export function InteractiveProps() {
     []
   );
 
-  // Currents marker sits at (10, 4) where seabed is ~ -3.3m; rise post up to +2.0m above sea level
-  const currentsPostHeight = Math.max(2.4, 2.1 - elevations.currentsY);
-  const currentsPostCenterY = currentsPostHeight * 0.5;
-  const currentsHeadY = currentsPostHeight - 0.35;
+  // Currents marker sits at (10, 4) in shallow harbor water; scale vertically if needed so head rises ~2.0m above sea level
+  const currentsHeight = Math.max(4.101, 2.1 - elevations.currentsY);
+  const currentsScaleY = currentsHeight / 4.101;
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -608,6 +686,8 @@ export function InteractiveProps() {
 
     // Stele rune emissive glow intensity
     if (runeMatRef.current) {
+      runeMatRef.current.color.set(gwelActive ? '#7cf7ff' : '#6cb9c4');
+      runeMatRef.current.emissive.set(gwelActive ? '#52e8ff' : '#4097a8');
       const targetEmissive = gwelActive ? 2.4 : steleDeciphered ? 1.35 : 0.38;
       runeMatRef.current.emissiveIntensity = THREE.MathUtils.lerp(
         runeMatRef.current.emissiveIntensity,
@@ -620,171 +700,72 @@ export function InteractiveProps() {
   return (
     <group name="interactive-world-props">
       {/* 1. Runic Stele at LANDMARK_COORDS.stele (-52, -41) */}
-      <RigidBody type="fixed" name="prop-stele-body">
-        <group
-          position={[LANDMARK_COORDS.stele.x, elevations.steleY, LANDMARK_COORDS.stele.z]}
-          rotation={[0, 0.45, 0]}
-          userData={{ interactionTarget: targets.stele }}
-          name="prop-runic-stele"
-        >
-          {/* Base plinth */}
-          <mesh position={[0, 0.16, 0]} material={materials.darkGranite} castShadow receiveShadow>
-            <boxGeometry args={[1.35, 0.32, 0.95]} />
-          </mesh>
-          {/* Tapered granite menhir shaft */}
-          <mesh position={[0, 1.45, 0]} material={materials.granite} castShadow receiveShadow>
-            <cylinderGeometry args={[0.32, 0.52, 2.55, 6]} />
-          </mesh>
-          {/* Carved capstone crest */}
-          <mesh position={[0, 2.82, 0]} material={materials.darkGranite} castShadow>
-            <coneGeometry args={[0.34, 0.48, 6]} />
-          </mesh>
-          {/* Emissive rune bands */}
-          {[0.95, 1.45, 1.95].map((ry, idx) => (
-            <mesh key={`stele-rune-${idx}`} position={[0, ry, 0]} rotation={[0.04 * idx, 0.3 * idx, 0]}>
-              <cylinderGeometry args={[0.45 - idx * 0.04, 0.47 - idx * 0.04, 0.075, 6]} />
-              <meshStandardMaterial
-                ref={idx === 1 ? runeMatRef : undefined}
-                color={gwelActive ? '#7cf7ff' : '#6cb9c4'}
-                emissive={gwelActive ? '#52e8ff' : '#4097a8'}
-                emissiveIntensity={gwelActive ? 2.4 : steleDeciphered ? 1.35 : 0.38}
-                roughness={0.35}
-              />
-            </mesh>
-          ))}
+      <RigidBody
+        type="fixed"
+        colliders={false}
+        position={[LANDMARK_COORDS.stele.x, elevations.steleY, LANDMARK_COORDS.stele.z]}
+        rotation={[0, 0.45, 0]}
+        name="prop-stele-body"
+      >
+        <CylinderCollider args={[1.55, 0.65]} position={[0, 1.55, 0]} />
+        <group userData={{ interactionTarget: targets.stele }} name="prop-runic-stele">
+          {steleModel && <primitive object={steleModel} />}
         </group>
       </RigidBody>
 
       {/* 2. Smugglers' Chest at LANDMARK_COORDS.coveChest (62, -23) */}
-      <RigidBody type="fixed" name="prop-chest-body">
-        <group
-          position={[
-            LANDMARK_COORDS.coveChest.x,
-            elevations.chestY,
-            LANDMARK_COORDS.coveChest.z
-          ]}
-          rotation={[0, -0.85, 0]}
-          userData={{ interactionTarget: targets.chest }}
-          name="prop-smugglers-chest"
-        >
-          {/* Chest lower oak body */}
-          <mesh position={[0, 0.28, 0]} material={materials.wood} castShadow receiveShadow>
-            <boxGeometry args={[1.08, 0.56, 0.68]} />
-          </mesh>
-          {/* Iron corner & center straps */}
-          {[-0.42, 0, 0.42].map((sx, idx) => (
-            <mesh key={`chest-strap-${idx}`} position={[sx, 0.28, 0]} material={materials.iron}>
-              <boxGeometry args={[0.06, 0.58, 0.71]} />
-            </mesh>
-          ))}
-          {/* Iron lockplate on front */}
-          <mesh position={[0, 0.42, 0.36]} material={materials.brass}>
-            <boxGeometry args={[0.16, 0.18, 0.04]} />
-          </mesh>
-          {/* Gold/silver glints visible inside when opened */}
-          {chestOpened && (
-            <mesh position={[0, 0.46, 0]} material={materials.bronzeGold}>
-              <boxGeometry args={[0.75, 0.12, 0.42]} />
-            </mesh>
-          )}
-          {/* Pivoted oak + iron lid */}
-          <group ref={chestLidRef} position={[0, 0.56, -0.34]}>
-            <mesh position={[0, 0.12, 0.34]} material={materials.wood} castShadow>
-              <boxGeometry args={[1.1, 0.24, 0.7]} />
-            </mesh>
-            {[-0.42, 0.42].map((sx, idx) => (
-              <mesh key={`lid-band-${idx}`} position={[sx, 0.12, 0.34]} material={materials.iron}>
-                <boxGeometry args={[0.065, 0.26, 0.73]} />
-              </mesh>
-            ))}
-          </group>
+      <RigidBody
+        type="fixed"
+        colliders={false}
+        position={[
+          LANDMARK_COORDS.coveChest.x,
+          elevations.chestY,
+          LANDMARK_COORDS.coveChest.z
+        ]}
+        rotation={[0, -0.85, 0]}
+        name="prop-chest-body"
+      >
+        <CuboidCollider args={[0.55, 0.35, 0.32]} position={[0, 0.35, 0]} />
+        <group userData={{ interactionTarget: targets.chest }} name="prop-smugglers-chest">
+          {chestModel && <primitive object={chestModel} />}
         </group>
       </RigidBody>
 
       {/* 3. Currents Vantage Sea-Marker Post at (10, 4) */}
-      <RigidBody type="fixed" name="prop-currents-body">
-        <group
-          position={[CURRENTS_MARKER_XZ.x, elevations.currentsY, CURRENTS_MARKER_XZ.z]}
-          userData={{ interactionTarget: targets.currents }}
-          name="prop-currents-marker"
-        >
-          {/* Main weathered timber piling rooted in seabed / shore */}
-          <mesh
-            position={[0, currentsPostCenterY, 0]}
-            material={materials.wood}
-            castShadow
-            receiveShadow
-          >
-            <cylinderGeometry args={[0.14, 0.2, currentsPostHeight, 8]} />
-          </mesh>
-          {/* Iron band collar */}
-          <mesh position={[0, currentsHeadY - 0.35, 0]} material={materials.iron}>
-            <cylinderGeometry args={[0.16, 0.16, 0.12, 8]} />
-          </mesh>
-          {/* Cross-arm pointing toward offshore channel & Îlot */}
-          <mesh
-            position={[0, currentsHeadY, 0]}
-            rotation={[0, 0.35, 0]}
-            material={materials.wood}
-            castShadow
-          >
-            <boxGeometry args={[1.15, 0.14, 0.14]} />
-          </mesh>
-          {/* Brass tide / wind indicator vane */}
-          <mesh position={[0, currentsHeadY + 0.36, 0]} material={materials.brass} castShadow>
-            <coneGeometry args={[0.12, 0.45, 6]} />
-          </mesh>
-          {/* Pennant cloth marker (brighter once currentsRead) */}
-          <mesh
-            position={[0.42, currentsHeadY - 0.18, 0.14]}
-            material={currentsRead ? materials.bronzeGold : materials.beaconCloth}
-          >
-            <boxGeometry args={[0.38, 0.22, 0.04]} />
-          </mesh>
+      <RigidBody
+        type="fixed"
+        colliders={false}
+        position={[CURRENTS_MARKER_XZ.x, elevations.currentsY, CURRENTS_MARKER_XZ.z]}
+        name="prop-currents-body"
+      >
+        <CylinderCollider args={[currentsHeight * 0.5, 0.45]} position={[0, currentsHeight * 0.5, 0]} />
+        <group userData={{ interactionTarget: targets.currents }} name="prop-currents-marker">
+          {currentsModel && <primitive object={currentsModel} scale={[1, currentsScaleY, 1]} />}
         </group>
       </RigidBody>
 
       {/* 4. Bell Shrine & Relic of Ys at LANDMARK_COORDS.bellShrine (-35, 139) */}
-      <RigidBody type="fixed" name="prop-bell-shrine-body">
-        <group
-          position={[
-            LANDMARK_COORDS.bellShrine.x,
-            elevations.bellShrineY,
-            LANDMARK_COORDS.bellShrine.z
-          ]}
-          rotation={[0, 0.25, 0]}
-          userData={{ interactionTarget: targets.bellShrine }}
-          name="prop-bell-shrine"
-        >
-          {/* Submerged weathered altar stones */}
-          <mesh position={[0, 0.15, 0]} material={materials.darkGranite} receiveShadow>
-            <cylinderGeometry args={[1.45, 1.75, 0.4, 8]} />
-          </mesh>
-          {/* Twin ancient bell-arch columns */}
-          <mesh position={[-0.85, 1.15, 0]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[0.48, 2.0, 0.52]} />
-          </mesh>
-          <mesh position={[0.85, 1.15, 0]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[0.48, 2.0, 0.52]} />
-          </mesh>
-          {/* Crown stone arch lintel */}
-          <mesh position={[0, 2.25, 0]} material={materials.granite} castShadow>
-            <boxGeometry args={[2.35, 0.42, 0.62]} />
-          </mesh>
-          {/* Ancient submerged bronze bell */}
-          <mesh position={[0, 1.68, 0]} material={materials.brass} castShadow>
-            <cylinderGeometry args={[0.22, 0.38, 0.48, 12]} />
-          </mesh>
+      <RigidBody
+        type="fixed"
+        colliders={false}
+        position={[
+          LANDMARK_COORDS.bellShrine.x,
+          elevations.bellShrineY,
+          LANDMARK_COORDS.bellShrine.z
+        ]}
+        rotation={[0, 0.25, 0]}
+        name="prop-bell-shrine-body"
+      >
+        <CuboidCollider args={[0.3, 1.25, 0.42]} position={[-0.9, 1.25, 0]} />
+        <CuboidCollider args={[0.3, 1.25, 0.42]} position={[0.9, 1.25, 0]} />
+        <CuboidCollider args={[1.22, 0.24, 0.45]} position={[0, 2.3, 0]} />
+        <group userData={{ interactionTarget: targets.bellShrine }} name="prop-bell-shrine">
+          {bellShrineModel && <primitive object={bellShrineModel} />}
 
           {/* Bronze-gold Relique d'Ys (hidden once relicTaken === true) */}
           {!relicTaken && (
             <group ref={relicGroupRef} position={[0, 0.62, 0]} name="prop-relic-ys">
-              <mesh material={materials.bronzeGold} castShadow>
-                <octahedronGeometry args={[0.26, 0]} />
-              </mesh>
-              <mesh rotation={[Math.PI / 2, 0, 0]} material={materials.bronzeGold}>
-                <torusGeometry args={[0.34, 0.03, 8, 20]} />
-              </mesh>
+              {relicModel && <primitive object={relicModel} />}
               <pointLight color="#ffd27d" intensity={1.8} distance={7} decay={2} />
             </group>
           )}
@@ -798,15 +779,7 @@ export function InteractiveProps() {
           userData={{ interactionTarget: targets.boatMooring }}
           name="prop-boat-mooring"
         >
-          <mesh position={[0, 0.72, 0]} material={materials.iron} castShadow>
-            <torusGeometry args={[0.16, 0.04, 8, 16]} />
-          </mesh>
-          <mesh position={[0.48, 0.42, 0.25]} rotation={[0.4, 0.5, 0.2]} material={materials.iron}>
-            <cylinderGeometry args={[0.035, 0.035, 1.15, 6]} />
-          </mesh>
-          <mesh position={[0.18, 0.08, 0.12]} material={materials.wood}>
-            <torusGeometry args={[0.28, 0.055, 6, 14]} />
-          </mesh>
+          {mooringModel && <primitive object={mooringModel} />}
         </group>
       )}
     </group>

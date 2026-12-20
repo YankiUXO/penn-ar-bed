@@ -1,35 +1,208 @@
 {
-  "version": 1,
+  "version": 2,
   "assets": {
-    "granite_block": {
+    "grass_tuft": {
       "type": "mesh",
-      "fallback": "procedural",
-      "material": "granite"
+      "fallback": "none",
+      "url": "assets/models/grass_tuft.glb",
+      "source": "Poly Haven (grass_medium_01)",
+      "license": "CC0-1.0"
     },
-    "weathered_plank": {
+    "gorse_bush": {
       "type": "mesh",
-      "fallback": "procedural",
-      "material": "weathered_wood"
+      "fallback": "none",
+      "url": "assets/models/gorse_bush.glb",
+      "source": "Poly Haven (wild_rooibos_bush)",
+      "license": "CC0-1.0"
+    },
+    "heather_bush": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/heather_bush.glb",
+      "source": "Poly Haven (shrub_03)",
+      "license": "CC0-1.0"
+    },
+    "coastal_pine": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/coastal_pine.glb",
+      "source": "Poly Haven (tree_small_02)",
+      "license": "CC0-1.0"
+    },
+    "coastal_boulder": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/coastal_boulder.glb",
+      "source": "Poly Haven (boulder_01)",
+      "license": "CC0-1.0"
     },
     "menhir_monolith": {
       "type": "mesh",
-      "fallback": "procedural",
-      "material": "granite"
+      "fallback": "none",
+      "url": "assets/models/menhir_monolith.glb",
+      "source": "Poly Haven (rock_moss_set_01)",
+      "license": "CC0-1.0"
     },
-    "harbor_bollard": {
+    "seagull": {
       "type": "mesh",
-      "fallback": "procedural",
-      "material": "granite"
+      "fallback": "none",
+      "url": "assets/models/seagull.glb",
+      "source": "Gobkit Animal Pack Vol.15 (Frigatebird)",
+      "license": "CC0-1.0"
     },
-    "harbor_lantern_post": {
+    "chapel_ruin_wall": {
       "type": "mesh",
-      "fallback": "procedural",
-      "material": "weathered_wood"
+      "fallback": "none",
+      "url": "assets/models/chapel_ruin_wall.glb",
+      "source": "Poly Haven (modular_fort_01)",
+      "license": "CC0-1.0"
     },
-    "cairn_marker": {
+    "chapel_arch": {
       "type": "mesh",
-      "fallback": "procedural",
-      "material": "granite"
+      "fallback": "none",
+      "url": "assets/models/chapel_arch.glb",
+      "source": "Quaternius Modular Dungeon 1 (Arch)",
+      "license": "CC0-1.0"
+    },
+    "chapel_altar": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/chapel_altar.glb",
+      "source": "Quaternius Modular Dungeon 1 (Pedestal)",
+      "license": "CC0-1.0"
+    },
+    "quay_pier": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/quay_pier.glb",
+      "source": "Poly Haven (modular_wooden_pier)",
+      "license": "CC0-1.0"
+    },
+    "quay_masonry": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/quay_masonry.glb",
+      "source": "Poly Haven (modular_fort_01)",
+      "license": "CC0-1.0"
+    },
+    "quay_bollard": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/quay_bollard.glb",
+      "source": "Poly Haven (wooden_barrels_01)",
+      "license": "CC0-1.0"
+    },
+    "quay_lantern_post": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/quay_lantern_post.glb",
+      "source": "Poly Haven (street_lamp_01)",
+      "license": "CC0-1.0"
+    },
+    "cottage_house": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/cottage_house.glb",
+      "source": "Quaternius Medieval Village Pack (House_1)",
+      "license": "CC0-1.0"
+    },
+    "sea_stack": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/sea_stack.glb",
+      "source": "Poly Haven (coast_land_rocks_02)",
+      "license": "CC0-1.0"
+    },
+    "wreck_hull": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/wreck_hull.glb",
+      "source": "Quaternius Ships Pack (Boat)",
+      "license": "CC0-1.0"
+    },
+    "bell_tower": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/bell_tower.glb",
+      "source": "Quaternius Medieval Village Pack (Bell_Tower)",
+      "license": "CC0-1.0"
+    },
+    "bronze_bell": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/bronze_bell.glb",
+      "source": "Quaternius Medieval Village Pack (Bell)",
+      "license": "CC0-1.0"
+    },
+    "cairn_stones": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/cairn_stones.glb",
+      "source": "Poly Haven (rock_moss_set_01)",
+      "license": "CC0-1.0"
+    },
+    "barque": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/barque.glb",
+      "source": "Quaternius Ships & Survival Packs (BoatWSail, Sail_ship, Raft_Paddle)",
+      "license": "CC0-1.0"
+    },
+    "npc_yannig": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/npc_yannig.glb",
+      "source": "Quaternius Modular Men (Farmer)",
+      "license": "CC0-1.0"
+    },
+    "npc_katell": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/npc_katell.glb",
+      "source": "Quaternius Modular Women (Medieval)",
+      "license": "CC0-1.0"
+    },
+    "runic_stele": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/runic_stele.glb",
+      "source": "Polygonal Mind / Open Source 3D Assets (Obelisk_Art)",
+      "license": "CC0-1.0"
+    },
+    "smugglers_chest": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/smugglers_chest.glb",
+      "source": "Poly Haven (treasure_chest)",
+      "license": "CC0-1.0"
+    },
+    "currents_marker": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/currents_marker.glb",
+      "source": "Poly Haven (lateral_sea_marker)",
+      "license": "CC0-1.0"
+    },
+    "bell_shrine": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/bell_shrine.glb",
+      "source": "Quaternius Modular Dungeon 1 + Medieval Village (Arch + Bell)",
+      "license": "CC0-1.0"
+    },
+    "relic_ys": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/relic_ys.glb",
+      "source": "Quaternius RPG Items Pack (Chalice)",
+      "license": "CC0-1.0"
+    },
+    "mooring_chain": {
+      "type": "mesh",
+      "fallback": "none",
+      "url": "assets/models/mooring_chain.glb",
+      "source": "Quaternius Platformer + RPG Items Packs (Rope_Long + Padlock)",
+      "license": "CC0-1.0"
     },
     "audio_footstep_stone": {
       "type": "audio",

@@ -1,15 +1,27 @@
 import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 export interface AssetManifestEntry {
   type: 'mesh' | 'audio' | 'texture';
-  fallback: 'procedural';
+  fallback?: 'procedural' | 'none';
   material?: 'granite' | 'cliff' | 'weathered_wood' | 'moor_grass' | 'wet_sand' | 'mud';
   url?: string;
+  source?: string;
+  license?: string;
 }
 
 export interface AssetManifest {
   version: number;
   assets: Record<string, AssetManifestEntry>;
+}
+
+export interface InstancedMeshPart {
+  name: string;
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  matrix: THREE.Matrix4;
 }
 
 export type PbrTextureSetId =
@@ -29,17 +41,45 @@ export interface LoadedPbrSet {
 const DEFAULT_MANIFEST: AssetManifest = {
   version: 2,
   assets: {
-    granite_block: { type: 'mesh', fallback: 'procedural', material: 'granite' },
-    weathered_plank: { type: 'mesh', fallback: 'procedural', material: 'weathered_wood' },
-    menhir_monolith: { type: 'mesh', fallback: 'procedural', material: 'cliff' },
-    harbor_bollard: { type: 'mesh', fallback: 'procedural', material: 'granite' },
-    harbor_lantern_post: { type: 'mesh', fallback: 'procedural', material: 'weathered_wood' },
-    cairn_marker: { type: 'mesh', fallback: 'procedural', material: 'cliff' }
+    grass_tuft: { type: 'mesh', fallback: 'none', url: 'assets/models/grass_tuft.glb', license: 'CC0-1.0' },
+    gorse_bush: { type: 'mesh', fallback: 'none', url: 'assets/models/gorse_bush.glb', license: 'CC0-1.0' },
+    heather_bush: { type: 'mesh', fallback: 'none', url: 'assets/models/heather_bush.glb', license: 'CC0-1.0' },
+    coastal_pine: { type: 'mesh', fallback: 'none', url: 'assets/models/coastal_pine.glb', license: 'CC0-1.0' },
+    coastal_boulder: { type: 'mesh', fallback: 'none', url: 'assets/models/coastal_boulder.glb', license: 'CC0-1.0' },
+    menhir_monolith: { type: 'mesh', fallback: 'none', url: 'assets/models/menhir_monolith.glb', license: 'CC0-1.0' },
+    seagull: { type: 'mesh', fallback: 'none', url: 'assets/models/seagull.glb', license: 'CC0-1.0' },
+    chapel_ruin_wall: { type: 'mesh', fallback: 'none', url: 'assets/models/chapel_ruin_wall.glb', license: 'CC0-1.0' },
+    chapel_arch: { type: 'mesh', fallback: 'none', url: 'assets/models/chapel_arch.glb', license: 'CC0-1.0' },
+    chapel_altar: { type: 'mesh', fallback: 'none', url: 'assets/models/chapel_altar.glb', license: 'CC0-1.0' },
+    quay_pier: { type: 'mesh', fallback: 'none', url: 'assets/models/quay_pier.glb', license: 'CC0-1.0' },
+    quay_masonry: { type: 'mesh', fallback: 'none', url: 'assets/models/quay_masonry.glb', license: 'CC0-1.0' },
+    quay_bollard: { type: 'mesh', fallback: 'none', url: 'assets/models/quay_bollard.glb', license: 'CC0-1.0' },
+    quay_lantern_post: { type: 'mesh', fallback: 'none', url: 'assets/models/quay_lantern_post.glb', license: 'CC0-1.0' },
+    cottage_house: { type: 'mesh', fallback: 'none', url: 'assets/models/cottage_house.glb', license: 'CC0-1.0' },
+    sea_stack: { type: 'mesh', fallback: 'none', url: 'assets/models/sea_stack.glb', license: 'CC0-1.0' },
+    wreck_hull: { type: 'mesh', fallback: 'none', url: 'assets/models/wreck_hull.glb', license: 'CC0-1.0' },
+    bell_tower: { type: 'mesh', fallback: 'none', url: 'assets/models/bell_tower.glb', license: 'CC0-1.0' },
+    bronze_bell: { type: 'mesh', fallback: 'none', url: 'assets/models/bronze_bell.glb', license: 'CC0-1.0' },
+    cairn_stones: { type: 'mesh', fallback: 'none', url: 'assets/models/cairn_stones.glb', license: 'CC0-1.0' },
+    barque: { type: 'mesh', fallback: 'none', url: 'assets/models/barque.glb', license: 'CC0-1.0' },
+    npc_yannig: { type: 'mesh', fallback: 'none', url: 'assets/models/npc_yannig.glb', license: 'CC0-1.0' },
+    npc_katell: { type: 'mesh', fallback: 'none', url: 'assets/models/npc_katell.glb', license: 'CC0-1.0' },
+    runic_stele: { type: 'mesh', fallback: 'none', url: 'assets/models/runic_stele.glb', license: 'CC0-1.0' },
+    smugglers_chest: { type: 'mesh', fallback: 'none', url: 'assets/models/smugglers_chest.glb', license: 'CC0-1.0' },
+    currents_marker: { type: 'mesh', fallback: 'none', url: 'assets/models/currents_marker.glb', license: 'CC0-1.0' },
+    bell_shrine: { type: 'mesh', fallback: 'none', url: 'assets/models/bell_shrine.glb', license: 'CC0-1.0' },
+    relic_ys: { type: 'mesh', fallback: 'none', url: 'assets/models/relic_ys.glb', license: 'CC0-1.0' },
+    mooring_chain: { type: 'mesh', fallback: 'none', url: 'assets/models/mooring_chain.glb', license: 'CC0-1.0' },
+    audio_footstep_stone: { type: 'audio', fallback: 'procedural' },
+    audio_footstep_wood: { type: 'audio', fallback: 'procedural' },
+    audio_footstep_grass: { type: 'audio', fallback: 'procedural' },
+    audio_footstep_sand: { type: 'audio', fallback: 'procedural' },
+    audio_footstep_mud: { type: 'audio', fallback: 'procedural' }
   }
 };
 
-export function getAssetUrl(relativePath: string): string {
-  const base = (import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+export function getAssetUrl(relativePath: string, baseOverride?: string): string {
+  const base = (baseOverride ?? import.meta.env?.BASE_URL ?? '/').replace(/\/?$/, '/');
   const clean = relativePath.replace(/^\/+/, '');
   return `${base}${clean}`;
 }
@@ -77,16 +117,27 @@ function configureTexture(
 class AssetManagerImpl {
   private manifestPromise: Promise<AssetManifest> | null = null;
   private cachedManifest: AssetManifest | null = null;
+  private gltfPromiseCache = new Map<string, Promise<GLTF>>();
+  private instancedPartsCache = new Map<string, Promise<InstancedMeshPart[]>>();
   private materialCache = new Map<string, THREE.MeshStandardMaterial>();
-  private geometryCache = new Map<string, THREE.BufferGeometry>();
   private textureCache = new Map<string, THREE.Texture>();
   private textureLoader: THREE.TextureLoader | null = null;
+  private gltfLoader: GLTFLoader | null = null;
 
   private getLoader(): THREE.TextureLoader {
     if (!this.textureLoader) {
       this.textureLoader = new THREE.TextureLoader();
     }
     return this.textureLoader;
+  }
+
+  getGltfLoader(): GLTFLoader {
+    if (!this.gltfLoader) {
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      this.gltfLoader = loader;
+    }
+    return this.gltfLoader;
   }
 
   async loadManifest(url?: string): Promise<AssetManifest> {
@@ -132,8 +183,112 @@ class AssetManagerImpl {
       (entry) =>
         typeof entry.url === 'string' &&
         entry.url.length > 0 &&
-        (/\.(glb|gltf|ktx2)$/i.test(entry.url) || entry.fallback !== 'procedural')
+        /\.(glb|gltf|ktx2)$/i.test(entry.url)
     );
+  }
+
+  async resolveModelUrl(assetId: string): Promise<string> {
+    const manifest = await this.loadManifest();
+    const entry = manifest.assets[assetId] ?? DEFAULT_MANIFEST.assets[assetId];
+    if (!entry || entry.type !== 'mesh' || !entry.url) {
+      throw new Error(`AssetManager: unknown mesh assetId "${assetId}"`);
+    }
+    return getAssetUrl(entry.url);
+  }
+
+  private async loadRawGltf(assetId: string): Promise<GLTF> {
+    const existing = this.gltfPromiseCache.get(assetId);
+    if (existing) {
+      return existing;
+    }
+
+    const pending = (async () => {
+      if (MeshoptDecoder.ready) {
+        await MeshoptDecoder.ready;
+      }
+      const url = await this.resolveModelUrl(assetId);
+      const loader = this.getGltfLoader();
+      return loader.loadAsync(url);
+    })().catch((err) => {
+      this.gltfPromiseCache.delete(assetId);
+      throw err;
+    });
+
+    this.gltfPromiseCache.set(assetId, pending);
+    return pending;
+  }
+
+  async loadGltf(assetId: string): Promise<THREE.Group> {
+    const gltf = await this.loadRawGltf(assetId);
+    let hasSkinnedMesh = false;
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        hasSkinnedMesh = true;
+      }
+    });
+
+    const cloned = (
+      hasSkinnedMesh ? SkeletonUtils.clone(gltf.scene) : gltf.scene.clone(true)
+    ) as THREE.Group;
+    cloned.name = cloned.name || assetId;
+    cloned.animations = gltf.animations ?? [];
+
+    cloned.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const isGlass = Boolean(mat && mat.transparent && mat.opacity < 0.85);
+        mesh.castShadow = !isGlass;
+        mesh.receiveShadow = true;
+      }
+    });
+
+    return cloned;
+  }
+
+  async extractInstancedParts(assetId: string): Promise<InstancedMeshPart[]> {
+    const cached = this.instancedPartsCache.get(assetId);
+    if (cached) {
+      return cached;
+    }
+
+    const pending = (async () => {
+      const gltf = await this.loadRawGltf(assetId);
+      gltf.scene.updateMatrixWorld(true);
+      const rootInv = gltf.scene.matrixWorld.clone().invert();
+      const identity = new THREE.Matrix4();
+      const parts: InstancedMeshPart[] = [];
+
+      gltf.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          const localMatrix = rootInv.clone().multiply(mesh.matrixWorld);
+          let geometry = mesh.geometry;
+          if (!localMatrix.equals(identity)) {
+            geometry = mesh.geometry.clone();
+            geometry.applyMatrix4(localMatrix);
+            geometry.computeBoundingBox();
+            geometry.computeBoundingSphere();
+          }
+          const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+          const material = rawMat ?? new THREE.MeshStandardMaterial({ roughness: 0.88 });
+          parts.push({
+            name: mesh.name || assetId,
+            geometry,
+            material,
+            matrix: identity.clone()
+          });
+        }
+      });
+
+      return parts;
+    })().catch((err) => {
+      this.instancedPartsCache.delete(assetId);
+      throw err;
+    });
+
+    this.instancedPartsCache.set(assetId, pending);
+    return pending;
   }
 
   loadPbrTexture(
@@ -350,97 +505,11 @@ class AssetManagerImpl {
     return mat;
   }
 
-  private getOrCreateGeometry(
-    key: string,
-    factory: () => THREE.BufferGeometry
-  ): THREE.BufferGeometry {
-    const existing = this.geometryCache.get(key);
-    if (existing) return existing;
-    const created = factory();
-    this.geometryCache.set(key, created);
-    return created;
-  }
-
-  createProceduralMesh(assetId: string): THREE.Mesh {
-    switch (assetId) {
-      case 'menhir_monolith': {
-        const geom = this.getOrCreateGeometry('menhir_monolith', () => {
-          const g = new THREE.CylinderGeometry(0.45, 0.78, 3.8, 7, 3);
-          g.translate(0, 1.9, 0);
-          return g;
-        });
-        const mesh = new THREE.Mesh(geom, this.createCliffRockMaterial({ repeat: [1, 2] }));
-        mesh.name = assetId;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      }
-      case 'harbor_bollard': {
-        const geom = this.getOrCreateGeometry('harbor_bollard', () => {
-          const g = new THREE.CylinderGeometry(0.18, 0.23, 0.75, 10);
-          g.translate(0, 0.375, 0);
-          return g;
-        });
-        const mesh = new THREE.Mesh(
-          geom,
-          this.createGraniteMaterial({ repeat: [1, 1], tint: '#b6bab7' })
-        );
-        mesh.name = assetId;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      }
-      case 'weathered_plank': {
-        const geom = this.getOrCreateGeometry('weathered_plank', () => {
-          return new THREE.BoxGeometry(1.2, 0.08, 0.35);
-        });
-        const mesh = new THREE.Mesh(geom, this.createWeatheredWoodMaterial());
-        mesh.name = assetId;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      }
-      case 'harbor_lantern_post': {
-        const geom = this.getOrCreateGeometry('harbor_lantern_post', () => {
-          const g = new THREE.CylinderGeometry(0.08, 0.11, 3.2, 8);
-          g.translate(0, 1.6, 0);
-          return g;
-        });
-        const mesh = new THREE.Mesh(geom, this.createWeatheredWoodMaterial({ tint: '#967c63' }));
-        mesh.name = assetId;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      }
-      case 'cairn_marker': {
-        const geom = this.getOrCreateGeometry('cairn_marker', () => {
-          const g = new THREE.ConeGeometry(0.8, 1.6, 6);
-          g.translate(0, 0.8, 0);
-          return g;
-        });
-        const mesh = new THREE.Mesh(geom, this.createCliffRockMaterial({ repeat: [1, 1] }));
-        mesh.name = assetId;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      }
-      case 'granite_block':
-      default: {
-        const geom = this.getOrCreateGeometry('granite_block', () => {
-          return new THREE.BoxGeometry(1, 1, 1);
-        });
-        const mesh = new THREE.Mesh(geom, this.createGraniteMaterial());
-        mesh.name = assetId;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      }
-    }
-  }
-
   clearCaches(): void {
     this.cachedManifest = null;
     this.manifestPromise = null;
+    this.gltfPromiseCache.clear();
+    this.instancedPartsCache.clear();
     for (const mat of this.materialCache.values()) {
       mat.dispose();
     }
@@ -449,10 +518,6 @@ class AssetManagerImpl {
       tex.dispose();
     }
     this.textureCache.clear();
-    for (const geom of this.geometryCache.values()) {
-      geom.dispose();
-    }
-    this.geometryCache.clear();
   }
 }
 

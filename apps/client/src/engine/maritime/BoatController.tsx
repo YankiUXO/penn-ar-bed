@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody, useRapier, type RapierRigidBody } from '@react-three/rapier';
@@ -59,18 +59,23 @@ function findDryShorePointNear(x: number, z: number): [number, number, number] {
 
 export function BoatController() {
   const { rigidBodyStates } = useRapier();
+  const [barqueModel, setBarqueModel] = useState<THREE.Group | null>(null);
+
   const boatBodyRef = useRef<RapierRigidBody>(null);
-  const yardGroupRef = useRef<THREE.Group>(null);
-  const sailMeshRef = useRef<THREE.Mesh>(null);
-  const furledSailRef = useRef<THREE.Mesh>(null);
-  const rudderGroupRef = useRef<THREE.Group>(null);
-  const pennantGroupRef = useRef<THREE.Group>(null);
-  const portOarRef = useRef<THREE.Group>(null);
-  const starboardOarRef = useRef<THREE.Group>(null);
-  const hullGroupRef = useRef<THREE.Group>(null);
-  const mooringPostRef = useRef<THREE.Group>(null);
+  const yardGroupRef = useRef<THREE.Object3D | null>(null);
+  const sailMeshRef = useRef<THREE.Object3D | null>(null);
+  const sailBaseScaleRef = useRef<THREE.Vector3>(new THREE.Vector3(1, 1, 1));
+  const furledSailRef = useRef<THREE.Object3D | null>(null);
+  const rudderGroupRef = useRef<THREE.Object3D | null>(null);
+  const pennantGroupRef = useRef<THREE.Object3D | null>(null);
+  const portOarRef = useRef<THREE.Object3D | null>(null);
+  const starboardOarRef = useRef<THREE.Object3D | null>(null);
+  const hullGroupRef = useRef<THREE.Object3D | null>(null);
+  const mooringPostRef = useRef<THREE.Object3D | null>(null);
+  const helmTillerRef = useRef<THREE.Object3D | null>(null);
 
   const keysRef = useRef<Set<string>>(new Set());
+  const charsRef = useRef<Set<string>>(new Set());
   const anchorPointRef = useRef<{ x: number; z: number } | null>({
     x: LANDMARK_COORDS.mooredBoat.x,
     z: LANDMARK_COORDS.mooredBoat.z
@@ -87,135 +92,68 @@ export function BoatController() {
   const boatUnlocked = useGameStore((s) => s.worldState.flags.boatUnlocked);
   const isOnBoat = useGameStore((s) => s.boatState.isOnBoat);
 
-  const materials = useMemo(() => {
-    const oakHull = AssetManager.createWeatheredWoodMaterial({
-      repeat: [2, 3],
-      tint: '#785a40',
-      cacheKey: 'boat-oak-hull'
-    });
-    const darkOak = AssetManager.createWeatheredWoodMaterial({
-      repeat: [1, 2],
-      tint: '#4f3a29',
-      cacheKey: 'boat-dark-oak'
-    });
-    const sailLinen = new THREE.MeshStandardMaterial({
-      color: '#dfd5bf',
-      roughness: 0.88,
-      metalness: 0.02,
-      side: THREE.DoubleSide
-    });
-    const furledLinen = new THREE.MeshStandardMaterial({
-      color: '#c9bea7',
-      roughness: 0.9,
-      metalness: 0.02
-    });
-    const rope = new THREE.MeshStandardMaterial({
-      color: '#8b7757',
-      roughness: 0.92,
-      metalness: 0.02
-    });
-    const iron = new THREE.MeshStandardMaterial({
-      color: '#2e3236',
-      roughness: 0.5,
-      metalness: 0.8
-    });
-    const pennant = new THREE.MeshStandardMaterial({
-      color: '#9c2f27',
-      roughness: 0.72,
-      metalness: 0.05,
-      side: THREE.DoubleSide
-    });
+  // Load barque.glb exclusively via AssetManager and bind named sub-nodes
+  useEffect(() => {
+    let cancelled = false;
 
-    return { oakHull, darkOak, sailLinen, furledLinen, rope, iron, pennant };
-  }, []);
+    AssetManager.loadGltf('barque')
+      .then((group) => {
+        if (cancelled) return;
+        hullGroupRef.current = group.getObjectByName('barque-hull') ?? null;
+        mooringPostRef.current = group.getObjectByName('barque-mooring-post') ?? null;
+        helmTillerRef.current = group.getObjectByName('barque-helm-tiller') ?? null;
+        rudderGroupRef.current = group.getObjectByName('barque-rudder-group') ?? null;
+        yardGroupRef.current = group.getObjectByName('barque-yard-group') ?? null;
+        sailMeshRef.current = group.getObjectByName('barque-sail') ?? null;
+        furledSailRef.current = group.getObjectByName('barque-furled-sail') ?? null;
+        pennantGroupRef.current = group.getObjectByName('barque-pennant') ?? null;
+        portOarRef.current = group.getObjectByName('barque-oar-port') ?? null;
+        starboardOarRef.current = group.getObjectByName('barque-oar-starboard') ?? null;
 
-  const hullGeometry = useMemo(() => {
-    // Sculpted 5.2m x 2.1m medieval Breton barque hull shell (curved ribs/planks profile)
-    const length = 5.2;
-    const halfLen = length / 2;
-    const maxHalfBeam = 1.05;
-    const stations = 12;
-    const profilePts = 7; // port gunwale -> port bilge -> keel -> starboard bilge -> starboard gunwale
+        if (sailMeshRef.current) {
+          sailBaseScaleRef.current.copy(sailMeshRef.current.scale);
+        }
 
-    const vertices: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
+        if (helmTillerRef.current) {
+          helmTillerRef.current.userData.interactionTarget = {
+            kind: 'boat_helm',
+            label: 'Prendre la barre'
+          };
+        }
 
-    for (let s = 0; s <= stations; s++) {
-      const t = s / stations; // 0 = stern (-Z), 1 = bow (+Z)
-      const z = -halfLen + t * length;
+        const initialBoat = useGameStore.getState().boatState;
+        if (sailMeshRef.current) {
+          sailMeshRef.current.visible = initialBoat.sailHoisted;
+        }
+        if (furledSailRef.current) {
+          furledSailRef.current.visible = !initialBoat.sailHoisted;
+        }
+        if (portOarRef.current) {
+          portOarRef.current.visible = !initialBoat.sailHoisted;
+        }
+        if (starboardOarRef.current) {
+          starboardOarRef.current.visible = !initialBoat.sailHoisted;
+        }
 
-      // Taper beam sharply at bow, moderately at transom stern
-      const bowTaper = t > 0.5 ? Math.pow(Math.cos(((t - 0.5) / 0.5) * (Math.PI / 2)), 0.68) : 1.0;
-      const sternTaper = t < 0.35 ? 0.58 + 0.42 * Math.sin(((t / 0.35) * Math.PI) / 2) : 1.0;
-      const beam = maxHalfBeam * bowTaper * sternTaper;
+        setBarqueModel(group);
+      })
+      .catch((err) => {
+        console.error('Failed to load barque.glb', err);
+      });
 
-      // Sheer line rises slightly at bow & stern
-      const sheerLift = 0.18 * Math.pow(Math.abs(t - 0.48) * 2, 1.8);
-      const gunwaleY = 0.48 + sheerLift;
-      const keelY = -0.34 + 0.14 * Math.pow(Math.max(0, t - 0.7) / 0.3, 2);
-
-      const ring: Array<[number, number]> = [
-        [-beam, gunwaleY],
-        [-beam * 0.92, 0.08],
-        [-beam * 0.56, keelY + 0.12],
-        [0, keelY],
-        [beam * 0.56, keelY + 0.12],
-        [beam * 0.92, 0.08],
-        [beam, gunwaleY]
-      ];
-
-      for (let p = 0; p < profilePts; p++) {
-        vertices.push(ring[p][0], ring[p][1], z);
-        uvs.push(t * 2, p / (profilePts - 1));
-      }
-    }
-
-    for (let s = 0; s < stations; s++) {
-      for (let p = 0; p < profilePts - 1; p++) {
-        const a = s * profilePts + p;
-        const b = (s + 1) * profilePts + p;
-        const c = (s + 1) * profilePts + (p + 1);
-        const d = s * profilePts + (p + 1);
-        indices.push(a, d, b);
-        indices.push(b, d, c);
-      }
-    }
-
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geom.setIndex(indices);
-    geom.computeVertexNormals();
-    return geom;
-  }, []);
-
-  const sailGeometry = useMemo(() => {
-    const geom = new THREE.PlaneGeometry(2.45, 2.25, 10, 8);
-    // Subtle wind-billow curve along +Z
-    const pos = geom.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const nx = x / 1.225;
-      const ny = y / 1.125;
-      const belly = Math.max(0, 1 - nx * nx * 0.75) * Math.max(0, 1 - ny * ny * 0.65) * 0.28;
-      pos.setZ(i, belly);
-    }
-    geom.computeVertexNormals();
-    return geom;
-  }, []);
-
-  const pennantGeometry = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0.08);
-    shape.lineTo(0, -0.08);
-    shape.lineTo(0.68, 0);
-    shape.closePath();
-    const geom = new THREE.ShapeGeometry(shape);
-    // Orient along +Z local (downwind direction when rotated around Y)
-    geom.rotateY(-Math.PI / 2);
-    return geom;
+    return () => {
+      cancelled = true;
+      hullGroupRef.current = null;
+      mooringPostRef.current = null;
+      helmTillerRef.current = null;
+      rudderGroupRef.current = null;
+      yardGroupRef.current = null;
+      sailMeshRef.current = null;
+      furledSailRef.current = null;
+      pennantGroupRef.current = null;
+      portOarRef.current = null;
+      starboardOarRef.current = null;
+    };
   }, []);
 
   // Update interactive userData on hull & mooring post dynamically
@@ -226,7 +164,7 @@ export function BoatController() {
         label: isOnBoat ? 'Débarquer sur la rive' : 'Monter à bord'
       };
     }
-  }, [isOnBoat]);
+  }, [barqueModel, isOnBoat]);
 
   useEffect(() => {
     if (mooringPostRef.current) {
@@ -239,7 +177,7 @@ export function BoatController() {
         delete mooringPostRef.current.userData.interactionTarget;
       }
     }
-  }, [boatUnlocked]);
+  }, [barqueModel, boatUnlocked]);
 
   const movePlayerCapsule = (x: number, y: number, z: number) => {
     for (const rbState of rigidBodyStates.values()) {
@@ -256,11 +194,23 @@ export function BoatController() {
   // Helm & boarding/disembarking keyboard handlers (physical event.code)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      keysRef.current.add(e.code);
-      if (e.repeat) return;
-
       const store = useGameStore.getState();
       if (store.phase !== 'playing' || store.openPanel !== 'none') return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.tagName === 'INPUT' ||
+          e.target.tagName === 'TEXTAREA' ||
+          e.target.tagName === 'SELECT' ||
+          e.target.isContentEditable)
+      ) {
+        return;
+      }
+
+      keysRef.current.add(e.code);
+      if (e.key) {
+        charsRef.current.add(e.key.toLowerCase());
+      }
+      if (e.repeat) return;
 
       const { boatState, worldState, hoveredTarget, keyboardLayout } = store;
 
@@ -375,10 +325,14 @@ export function BoatController() {
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
+      if (e.key) {
+        charsRef.current.delete(e.key.toLowerCase());
+      }
     };
 
     const onBlur = () => {
       keysRef.current.clear();
+      charsRef.current.clear();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -417,6 +371,8 @@ export function BoatController() {
     const roll = Math.atan2(starboardVec.y, upVec.y);
 
     if (store.phase !== 'playing') {
+      keysRef.current.clear();
+      charsRef.current.clear();
       body.setTranslation(
         { x: INITIAL_BOAT_POS[0], y: INITIAL_BOAT_POS[1], z: INITIAL_BOAT_POS[2] },
         true
@@ -427,8 +383,13 @@ export function BoatController() {
     }
 
     const keys = keysRef.current;
+    const chars = charsRef.current;
     const { boatState, worldState } = store;
     const uiBlocked = store.openPanel !== 'none';
+    if (uiBlocked) {
+      keys.clear();
+      chars.clear();
+    }
 
     let nextRudder = boatState.rudderAngle;
     let nextYard = boatState.yardAngle;
@@ -436,8 +397,10 @@ export function BoatController() {
     let rowInput = 0;
 
     if (boatState.isAtHelm && !uiBlocked) {
-      // KeyA / KeyD -> rudder ±35° (KeyA = port = +yaw)
-      const rudderDir = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0);
+      // Rudder ±35° (AZERTY Q/D, QWERTY A/D, ArrowLeft/ArrowRight; port = +yaw)
+      const rudderLeft = keys.has('KeyA') || keys.has('ArrowLeft') || chars.has('q');
+      const rudderRight = keys.has('KeyD') || keys.has('ArrowRight') || chars.has('d');
+      const rudderDir = (rudderLeft ? 1 : 0) - (rudderRight ? 1 : 0);
       if (rudderDir !== 0) {
         nextRudder = clamp(nextRudder + rudderDir * 1.85 * dt, -MAX_RUDDER_RAD, MAX_RUDDER_RAD);
       } else {
@@ -452,8 +415,11 @@ export function BoatController() {
         nextYard = clamp(nextYard + yardDir * 1.15 * dt, -MAX_YARD_RAD, MAX_YARD_RAD);
       }
 
-      // KeyW / KeyS -> Sail trim (0.25..1.0) or Oar stroke (+1 / -1)
-      const powerDir = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+      // Sail trim (0.25..1.0) or Oar stroke (+1 / -1) (AZERTY Z/S, QWERTY W/S, ArrowUp/ArrowDown)
+      const powerForward =
+        keys.has('KeyW') || keys.has('ArrowUp') || chars.has('z') || chars.has('w');
+      const powerBackward = keys.has('KeyS') || keys.has('ArrowDown') || chars.has('s');
+      const powerDir = (powerForward ? 1 : 0) - (powerBackward ? 1 : 0);
       if (boatState.sailHoisted) {
         if (powerDir !== 0) {
           nextTrim = clamp(nextTrim + powerDir * 0.65 * dt, MIN_SAIL_TRIM, MAX_SAIL_TRIM);
@@ -638,7 +604,8 @@ export function BoatController() {
       sailMeshRef.current.visible = boatState.sailHoisted;
       furledSailRef.current.visible = !boatState.sailHoisted;
       if (boatState.sailHoisted) {
-        sailMeshRef.current.scale.set(1, nextTrim, 1);
+        const baseScale = sailBaseScaleRef.current;
+        sailMeshRef.current.scale.set(baseScale.x, baseScale.y * nextTrim, baseScale.z);
         sailMeshRef.current.position.y = -1.15 * nextTrim;
       }
     }
@@ -699,148 +666,8 @@ export function BoatController() {
       <CuboidCollider args={[0.65, 0.3, 0.12]} position={[0, 0.36, -2.38]} mass={0.1} />
       <CuboidCollider args={[0.45, 0.34, 0.18]} position={[0, 0.4, 2.38]} mass={0.1} />
 
-      {/* Interactive Hull & Gunwales Group */}
-      <group ref={hullGroupRef} name="barque-hull">
-        {/* Main curved oak plank hull */}
-        <mesh geometry={hullGeometry} material={materials.oakHull} castShadow receiveShadow />
-
-        {/* Deck planking */}
-        <mesh position={[0, 0.12, 0]} material={materials.darkOak} receiveShadow castShadow>
-          <boxGeometry args={[1.68, 0.06, 4.35]} />
-        </mesh>
-
-        {/* Keel timber */}
-        <mesh position={[0, -0.37, 0.05]} material={materials.darkOak} castShadow>
-          <boxGeometry args={[0.12, 0.16, 4.7]} />
-        </mesh>
-
-        {/* Bow stempost & sternpost */}
-        <mesh position={[0, 0.42, 2.48]} rotation={[0.35, 0, 0]} material={materials.darkOak} castShadow>
-          <boxGeometry args={[0.14, 0.95, 0.18]} />
-        </mesh>
-        <mesh position={[0, 0.42, -2.48]} rotation={[-0.18, 0, 0]} material={materials.darkOak} castShadow>
-          <boxGeometry args={[0.16, 0.85, 0.16]} />
-        </mesh>
-
-        {/* Port & Starboard gunwale rails */}
-        <mesh position={[-0.98, 0.52, -0.1]} material={materials.darkOak} castShadow receiveShadow>
-          <boxGeometry args={[0.12, 0.12, 4.2]} />
-        </mesh>
-        <mesh position={[0.98, 0.52, -0.1]} material={materials.darkOak} castShadow receiveShadow>
-          <boxGeometry args={[0.12, 0.12, 4.2]} />
-        </mesh>
-
-        {/* 3 Oak thwarts (rowing/sailing benches) */}
-        {[-1.05, 0.05, 1.15].map((tz, i) => (
-          <mesh
-            key={`thwart-${i}`}
-            position={[0, 0.34, tz]}
-            material={materials.oakHull}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[1.64, 0.08, 0.32]} />
-          </mesh>
-        ))}
-      </group>
-
-      {/* Mooring Rope Post (only interactable when boatUnlocked === false) */}
-      <group ref={mooringPostRef} position={[-0.68, 0.62, 1.85]} name="barque-mooring-post">
-        <mesh material={materials.darkOak} castShadow>
-          <cylinderGeometry args={[0.07, 0.09, 0.48, 8]} />
-        </mesh>
-        <mesh position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]} material={materials.rope}>
-          <torusGeometry args={[0.095, 0.025, 6, 12]} />
-        </mesh>
-      </group>
-
-      {/* Rudder & Tiller Helm Target at Stern (0, 1.0, -1.75) */}
-      <group
-        position={[0, 0.52, -2.52]}
-        userData={{ interactionTarget: { kind: 'boat_helm', label: 'Prendre la barre' } }}
-        name="barque-helm-tiller"
-      >
-        <group ref={rudderGroupRef}>
-          {/* Submerged rudder blade */}
-          <mesh position={[0, -0.45, -0.12]} material={materials.darkOak} castShadow>
-            <boxGeometry args={[0.08, 0.85, 0.48]} />
-          </mesh>
-          {/* Iron pintle straps */}
-          <mesh position={[0, -0.18, -0.02]} material={materials.iron}>
-            <boxGeometry args={[0.11, 0.07, 0.22]} />
-          </mesh>
-          {/* Tiller bar extending forward into stern cockpit around (0, 1.0, -1.75) */}
-          <mesh position={[0, 0.42, 0.52]} rotation={[0.12, 0, 0]} material={materials.oakHull} castShadow>
-            <boxGeometry args={[0.09, 0.09, 1.25]} />
-          </mesh>
-        </group>
-        {/* Invisible raycast comfort hitbox at tiller seat (0, 1.0, -1.75 in boat space) */}
-        <mesh position={[0, 0.48, 0.77]} visible={false}>
-          <boxGeometry args={[0.65, 0.65, 0.95]} />
-        </mesh>
-      </group>
-
-      {/* Mast, Rotating Yardarm, Square Linen Sail & Dynamic Telltale Pennant */}
-      <group position={[0, 0.12, 0.35]} name="barque-mast-rig">
-        {/* Main oak mast */}
-        <mesh position={[0, 2.05, 0]} material={materials.darkOak} castShadow>
-          <cylinderGeometry args={[0.065, 0.105, 4.1, 10]} />
-        </mesh>
-
-        {/* Masthead telltale pennant (penon) pointing downwind in apparent wind */}
-        <group ref={pennantGroupRef} position={[0, 4.08, 0]} name="barque-pennant">
-          <mesh geometry={pennantGeometry} material={materials.pennant} castShadow />
-        </group>
-
-        {/* Rotating Yardarm & Square Linen Sail */}
-        <group ref={yardGroupRef} position={[0, 3.35, 0]}>
-          {/* Yardarm wooden spar */}
-          <mesh rotation={[0, 0, Math.PI / 2]} material={materials.darkOak} castShadow>
-            <cylinderGeometry args={[0.045, 0.045, 2.75, 8]} />
-          </mesh>
-
-          {/* Hoisted Square Linen Sail */}
-          <mesh
-            ref={sailMeshRef}
-            position={[0, -1.15, 0.06]}
-            geometry={sailGeometry}
-            material={materials.sailLinen}
-            castShadow
-            receiveShadow
-          />
-
-          {/* Furled sail bundle when lowered */}
-          <mesh
-            ref={furledSailRef}
-            position={[0, -0.1, 0.05]}
-            rotation={[0, 0, Math.PI / 2]}
-            material={materials.furledLinen}
-            castShadow
-            visible={false}
-          >
-            <cylinderGeometry args={[0.11, 0.11, 2.35, 8]} />
-          </mesh>
-        </group>
-      </group>
-
-      {/* Port & Starboard Animated Oars (visible when sail furled) */}
-      <group ref={portOarRef} position={[-0.98, 0.56, 0.25]} name="barque-oar-port">
-        <mesh position={[-1.05, -0.15, 0]} rotation={[0, 0, Math.PI / 2 + 0.18]} material={materials.oakHull} castShadow>
-          <cylinderGeometry args={[0.032, 0.038, 2.4, 7]} />
-        </mesh>
-        <mesh position={[-2.15, -0.35, 0]} rotation={[0.15, 0, 0.18]} material={materials.darkOak} castShadow>
-          <boxGeometry args={[0.42, 0.14, 0.035]} />
-        </mesh>
-      </group>
-
-      <group ref={starboardOarRef} position={[0.98, 0.56, 0.25]} name="barque-oar-starboard">
-        <mesh position={[1.05, -0.15, 0]} rotation={[0, 0, Math.PI / 2 - 0.18]} material={materials.oakHull} castShadow>
-          <cylinderGeometry args={[0.032, 0.038, 2.4, 7]} />
-        </mesh>
-        <mesh position={[2.15, -0.35, 0]} rotation={[0.15, 0, -0.18]} material={materials.darkOak} castShadow>
-          <boxGeometry args={[0.42, 0.14, 0.035]} />
-        </mesh>
-      </group>
+      {/* CC0 Barque .glb loaded via AssetManager.loadGltf('barque') */}
+      {barqueModel && <primitive object={barqueModel} />}
     </RigidBody>
   );
 }

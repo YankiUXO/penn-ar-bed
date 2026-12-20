@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import {
   POI_COORDS,
   POI_IDS,
@@ -7,6 +7,7 @@ import {
   type PoiId,
   type WeatherType
 } from '@penn-ar-bed/shared';
+import { CAMERA_YAW_EVENT, SPAWN_CAMERA_YAW } from '../engine/player/FPSController';
 import { useGameStore, type PointOfSail } from '../state/gameStore';
 
 const WEATHER_LABELS: Record<WeatherType, string> = {
@@ -115,35 +116,22 @@ export function HUD() {
   const castSpell = useGameStore((s) => s.castSpell);
   const toggleLantern = useGameStore((s) => s.toggleLantern);
 
-  // Track camera yaw smoothly in sync with FPSController pointer look & boat rotation
-  const [cameraYaw, setCameraYaw] = useState(0.35);
-  const prevBoatYawRef = useRef<number | null>(null);
+  // Track camera yaw smoothly in sync with FPSController (pointer-lock, drag fallback & boat rotation)
+  const [cameraYaw, setCameraYaw] = useState<number>(
+    () => window.__pennArBedDebug?.yaw ?? SPAWN_CAMERA_YAW
+  );
 
   useEffect(() => {
-    const onMouseMove = (e: MouseEvent) => {
-      const state = useGameStore.getState();
-      if (state.phase !== 'playing' || state.openPanel !== 'none') return;
-      if (!document.pointerLockElement) return;
-      setCameraYaw((prev) => prev - e.movementX * 0.0022);
+    const onCameraYaw = (e: Event) => {
+      const nextYaw = (e as CustomEvent<number>).detail;
+      if (typeof nextYaw === 'number' && Number.isFinite(nextYaw)) {
+        setCameraYaw(nextYaw);
+      }
     };
 
-    document.addEventListener('mousemove', onMouseMove);
-    return () => document.removeEventListener('mousemove', onMouseMove);
+    window.addEventListener(CAMERA_YAW_EVENT, onCameraYaw);
+    return () => window.removeEventListener(CAMERA_YAW_EVENT, onCameraYaw);
   }, []);
-
-  useEffect(() => {
-    if (boatState.isOnBoat && !boatState.isAtHelm) {
-      if (prevBoatYawRef.current !== null) {
-        const dYaw = boatState.yaw - prevBoatYawRef.current;
-        if (Math.abs(dYaw) > 1e-5) {
-          setCameraYaw((prev) => prev + dYaw);
-        }
-      }
-      prevBoatYawRef.current = boatState.yaw;
-    } else {
-      prevBoatYawRef.current = null;
-    }
-  }, [boatState.isOnBoat, boatState.isAtHelm, boatState.yaw]);
 
   if (phase !== 'playing') {
     return null;

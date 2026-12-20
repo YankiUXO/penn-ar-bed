@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RigidBody, CuboidCollider } from '@react-three/rapier';
@@ -11,7 +11,7 @@ import {
   getTerrainHeight
 } from '@penn-ar-bed/shared';
 import { useGameStore } from '../../state/gameStore';
-import { AssetManager } from '../assets/AssetManager';
+import { AssetManager, type InstancedMeshPart } from '../assets/AssetManager';
 
 interface TransformEntry {
   x: number;
@@ -35,6 +35,27 @@ interface SeagullOrbit {
   phase: number;
   flapSpeed: number;
   scale: number;
+}
+
+interface SeagullInstance {
+  group: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  materials: THREE.Material[];
+}
+
+interface WindUniforms {
+  uTime: { value: number };
+  uWindStrength: { value: number };
+}
+
+interface LoadedFoliageParts {
+  grassParts: InstancedMeshPart[];
+  gorseParts: InstancedMeshPart[];
+  heatherParts: InstancedMeshPart[];
+  pineParts: InstancedMeshPart[];
+  boulderParts: InstancedMeshPart[];
+  menhirParts: InstancedMeshPart[];
+  disposableMaterials: THREE.Material[];
 }
 
 function isClearOfLandmarks(x: number, z: number): boolean {
@@ -76,103 +97,107 @@ function populateInstancedMesh(
   mesh.computeBoundingSphere();
 }
 
-/** Deterministic craggy rock displacement so boulders & menhirs read as real sculpted granite. */
-function displaceRockGeometry(geom: THREE.BufferGeometry, amplitude: number, freq: number): THREE.BufferGeometry {
-  const pos = geom.attributes.position as THREE.BufferAttribute;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const n1 = Math.sin(v.x * freq + 1.3) * Math.cos(v.y * freq * 1.15 - 0.7) * Math.sin(v.z * freq * 0.9 + 2.1);
-    const n2 = Math.sin(v.x * freq * 2.3 - v.z * freq * 1.9) * 0.45;
-    const scale = 1.0 + (n1 * 0.7 + n2 * 0.3) * amplitude;
-    pos.setXYZ(i, v.x * scale, v.y * scale, v.z * scale);
+function applyWindSwayShader(
+  material: THREE.Material,
+  windUniforms: WindUniforms,
+  options: {
+    heightScale: number;
+    heightOffset?: number;
+    amplitudeScale: number;
+    cacheKey: string;
   }
-  geom.computeVertexNormals();
-  return geom;
+): THREE.Material {
+  const mat = material.clone();
+  const offsetStr = (options.heightOffset ?? 0).toFixed(4);
+  const scaleStr = options.heightScale.toFixed(4);
+  const ampStr = options.amplitudeScale.toFixed(4);
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = windUniforms.uTime;
+    shader.uniforms.uWindStrength = windUniforms.uWindStrength;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uTime;
+         uniform float uWindStrength;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         float bladeHeightMask = clamp((position.y - ${offsetStr}) * ${scaleStr}, 0.0, 1.0);
+         vec4 instWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+         float gust = sin(uTime * 2.1 + instWorld.x * 0.28 + instWorld.z * 0.22)
+                    + 0.45 * sin(uTime * 4.3 + instWorld.x * 0.65 - instWorld.z * 0.48);
+         transformed.x += gust * uWindStrength * ${ampStr} * bladeHeightMask * bladeHeightMask;
+         transformed.z += gust * 0.6 * uWindStrength * ${ampStr} * bladeHeightMask * bladeHeightMask;`
+      );
+  };
+  mat.customProgramCacheKey = () => options.cacheKey;
+  return mat;
 }
 
-/** Builds a 3-blade crossed curved grass/reed tuft geometry (height ~0.75m, base at y=0). */
-function createGrassTuftGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-
-  const bladeCount = 5;
-  let vertOffset = 0;
-
-  for (let b = 0; b < bladeCount; b++) {
-    const angle = (b / bladeCount) * Math.PI * 2 + (b % 2) * 0.35;
-    const radiusOffset = 0.04 + (b % 3) * 0.05;
-    const ox = Math.cos(angle) * radiusOffset;
-    const oz = Math.sin(angle) * radiusOffset;
-    const dirX = Math.cos(angle + 0.6);
-    const dirZ = Math.sin(angle + 0.6);
-    const leanX = Math.cos(angle) * 0.22;
-    const leanZ = Math.sin(angle) * 0.22;
-    const h = 0.46 + (b % 3) * 0.14;
-    const halfW = 0.055;
-
-    // 3 segments from base (0) -> mid (1) -> tip (2)
-    // Base left & right
-    positions.push(ox - dirX * halfW, 0, oz - dirZ * halfW);
-    positions.push(ox + dirX * halfW, 0, oz + dirZ * halfW);
-    // Mid left & right
-    positions.push(ox + leanX * 0.4 - dirX * halfW * 0.65, h * 0.52, oz + leanZ * 0.4 - dirZ * halfW * 0.65);
-    positions.push(ox + leanX * 0.4 + dirX * halfW * 0.65, h * 0.52, oz + leanZ * 0.4 + dirZ * halfW * 0.65);
-    // Tip
-    positions.push(ox + leanX, h, oz + leanZ);
-
-    // Upward-tilted normals for soft grassy lighting
-    for (let k = 0; k < 5; k++) {
-      normals.push(0, 1, 0);
+function configureStandardMaterial(
+  material: THREE.Material,
+  options: {
+    color?: string;
+    colorRgb?: [number, number, number];
+    roughness?: number;
+    metalness?: number;
+    envMapIntensity?: number;
+  }
+): void {
+  if (material instanceof THREE.MeshStandardMaterial) {
+    if (options.colorRgb !== undefined) {
+      material.color.setRGB(options.colorRgb[0], options.colorRgb[1], options.colorRgb[2]);
+    } else if (options.color !== undefined) {
+      material.color.set(options.color);
     }
-
-    // Dark grounded base -> bright sunlit tip (ambient occlusion baked in vertex color)
-    colors.push(0.32, 0.36, 0.24);
-    colors.push(0.32, 0.36, 0.24);
-    colors.push(0.68, 0.74, 0.52);
-    colors.push(0.68, 0.74, 0.52);
-    colors.push(0.98, 1.0, 0.78);
-
-    indices.push(
-      vertOffset + 0,
-      vertOffset + 1,
-      vertOffset + 2,
-      vertOffset + 1,
-      vertOffset + 3,
-      vertOffset + 2,
-      vertOffset + 2,
-      vertOffset + 3,
-      vertOffset + 4
-    );
-    vertOffset += 5;
+    if (options.roughness !== undefined) {
+      material.roughness = options.roughness;
+    }
+    if (options.metalness !== undefined) {
+      material.metalness = options.metalness;
+    }
+    if (options.envMapIntensity !== undefined) {
+      material.envMapIntensity = options.envMapIntensity;
+    }
+    material.needsUpdate = true;
   }
-
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geom.setIndex(indices);
-  return geom;
 }
 
-/** Organic craggy shrub crown with baked bottom-to-top AO shading. */
-function createOrganicShrubGeometry(radius: number, seedFreq: number, darkRgb: [number, number, number], lightRgb: [number, number, number]): THREE.BufferGeometry {
-  const geom = new THREE.IcosahedronGeometry(radius, 2);
-  displaceRockGeometry(geom, 0.34, seedFreq);
-  const pos = geom.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    const t = Math.max(0, Math.min(1, (y + radius) / (radius * 2)));
-    const shade = 0.45 + 0.55 * t;
-    colors[i * 3] = (darkRgb[0] + (lightRgb[0] - darkRgb[0]) * t) * shade;
-    colors[i * 3 + 1] = (darkRgb[1] + (lightRgb[1] - darkRgb[1]) * t) * shade;
-    colors[i * 3 + 2] = (darkRgb[2] + (lightRgb[2] - darkRgb[2]) * t) * shade;
-  }
-  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geom;
+interface InstancedPartMeshProps {
+  part: InstancedMeshPart;
+  entries: readonly TransformEntry[];
+  colorFn?: (index: number, entry: TransformEntry, out: THREE.Color) => void;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  name?: string;
+}
+
+function InstancedPartMesh({
+  part,
+  entries,
+  colorFn,
+  castShadow = false,
+  receiveShadow = false,
+  name
+}: InstancedPartMeshProps) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    populateInstancedMesh(meshRef.current, entries, colorFn);
+  }, [part, entries, colorFn]);
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      name={name}
+      args={[part.geometry, part.material, entries.length]}
+      castShadow={castShadow}
+      receiveShadow={receiveShadow}
+    />
+  );
 }
 
 function CirclingSeagulls() {
@@ -196,34 +221,95 @@ function CirclingSeagulls() {
     return list;
   }, []);
 
-  const groupRefs = useRef<Array<THREE.Group | null>>([]);
-  const leftWingRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const rightWingRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const [gulls, setGulls] = useState<SeagullInstance[]>([]);
 
-  const gullMat = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: '#eef2f5',
-        roughness: 0.72,
-        metalness: 0.02
-      }),
-    []
-  );
-  const wingTipMat = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: '#343b42',
-        roughness: 0.78
-      }),
-    []
-  );
+  useEffect(() => {
+    let cancelled = false;
+    let created: SeagullInstance[] = [];
 
-  useFrame((state) => {
+    Promise.all(orbits.map(() => AssetManager.loadGltf('seagull')))
+      .then((scenes) => {
+        if (cancelled) {
+          scenes.forEach((scene) => {
+            scene.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) {
+                obj.castShadow = false;
+              }
+            });
+          });
+          return;
+        }
+
+        created = scenes.map((scene, idx) => {
+          const orbit = orbits[idx];
+          const clonedMaterials: THREE.Material[] = [];
+
+          scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              const srcMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              const nextMats = srcMats.map((m) => {
+                const cloned = m.clone();
+                configureStandardMaterial(cloned, {
+                  color: '#d8dee2',
+                  roughness: 0.76,
+                  metalness: 0.02,
+                  envMapIntensity: 0.65
+                });
+                clonedMaterials.push(cloned);
+                return cloned;
+              });
+              obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
+              obj.castShadow = true;
+              obj.receiveShadow = false;
+            }
+          });
+
+          scene.scale.setScalar(orbit.scale);
+
+          const mixer = new THREE.AnimationMixer(scene);
+          const clip =
+            scene.animations.find((a) => a.name === 'idle') ?? scene.animations[0] ?? null;
+          if (clip) {
+            const action = mixer.clipAction(clip);
+            action.timeScale = 0.85 + (orbit.flapSpeed - 4.2) * 0.16;
+            action.play();
+            mixer.update(orbit.phase * 0.35);
+          }
+
+          return {
+            group: scene,
+            mixer,
+            materials: clonedMaterials
+          };
+        });
+
+        setGulls(created);
+      })
+      .catch(() => {
+        // Ignore transient unload errors
+      });
+
+    return () => {
+      cancelled = true;
+      for (const g of created) {
+        g.mixer.stopAllAction();
+        g.mixer.uncacheRoot(g.group);
+        for (const mat of g.materials) {
+          mat.dispose();
+        }
+      }
+    };
+  }, [orbits]);
+
+  useFrame((state, delta) => {
+    if (gulls.length === 0) return;
+    const dt = Math.min(delta, 0.05);
     const t = state.clock.elapsedTime;
-    for (let i = 0; i < orbits.length; i++) {
+
+    for (let i = 0; i < gulls.length && i < orbits.length; i++) {
       const o = orbits[i];
-      const g = groupRefs.current[i];
-      if (!g) continue;
+      const gull = gulls[i];
+      gull.mixer.update(dt);
 
       const angle = t * o.speed + o.phase;
       const x = o.centerX + Math.cos(angle) * o.radiusX;
@@ -234,74 +320,42 @@ function CirclingSeagulls() {
       const vz = Math.cos(angle) * o.radiusZ * o.speed;
       const heading = Math.atan2(vx, vz);
 
-      g.position.set(x, y, z);
-      g.rotation.set(0, heading, -0.22);
-
-      // Periodic glide + gentle wingbeat cycle
-      const glideGate = Math.max(0, Math.sin(t * 0.55 + o.phase));
-      const flap = Math.sin(t * o.flapSpeed + o.phase) * 0.42 * (0.25 + 0.75 * glideGate);
-      const lw = leftWingRefs.current[i];
-      const rw = rightWingRefs.current[i];
-      if (lw) lw.rotation.z = flap;
-      if (rw) rw.rotation.z = -flap;
+      gull.group.position.set(x, y, z);
+      gull.group.rotation.set(0, heading, -0.22);
     }
   });
 
   return (
     <group name="atlantic-seagulls">
-      {orbits.map((o, i) => (
-        <group
-          key={`gull-${i}`}
-          ref={(el) => {
-            groupRefs.current[i] = el;
-          }}
-          scale={o.scale}
-        >
-          {/* Body */}
-          <mesh material={gullMat}>
-            <capsuleGeometry args={[0.08, 0.36, 4, 6]} />
-          </mesh>
-          {/* Left Wing */}
-          <mesh
-            ref={(el) => {
-              leftWingRefs.current[i] = el;
-            }}
-            position={[-0.36, 0.02, 0]}
-            material={i % 2 === 0 ? gullMat : wingTipMat}
-          >
-            <boxGeometry args={[0.72, 0.03, 0.18]} />
-          </mesh>
-          {/* Right Wing */}
-          <mesh
-            ref={(el) => {
-              rightWingRefs.current[i] = el;
-            }}
-            position={[0.36, 0.02, 0]}
-            material={i % 2 === 0 ? gullMat : wingTipMat}
-          >
-            <boxGeometry args={[0.72, 0.03, 0.18]} />
-          </mesh>
-        </group>
+      {gulls.map((g, i) => (
+        <primitive key={`gull-${i}`} object={g.group} />
       ))}
     </group>
   );
 }
 
-export function Foliage() {
-  const grassRef = useRef<THREE.InstancedMesh>(null);
-  const gorseBushRef = useRef<THREE.InstancedMesh>(null);
-  const gorseBloomRef = useRef<THREE.InstancedMesh>(null);
-  const heatherRef = useRef<THREE.InstancedMesh>(null);
-  const boulderRef = useRef<THREE.InstancedMesh>(null);
-  const menhirRef = useRef<THREE.InstancedMesh>(null);
-  const treeTrunkRef = useRef<THREE.InstancedMesh>(null);
-  const treeCanopyLowRef = useRef<THREE.InstancedMesh>(null);
-  const treeCanopyTopRef = useRef<THREE.InstancedMesh>(null);
+const GRASS_SAGE_DARK = new THREE.Color('#a8b48c');
+const GRASS_SAGE_MID = new THREE.Color('#bec89e');
+const GRASS_DRY_RUSH = new THREE.Color('#ccc092');
 
-  const grassUniformsRef = useRef<{ uTime: { value: number }; uWindStrength: { value: number } }>({
+const GORSE_GREEN_DARK = new THREE.Color('#95a67a');
+const GORSE_GREEN_MID = new THREE.Color('#aebf8e');
+const GORSE_OCHRE_LOW = new THREE.Color('#c8aa56');
+const GORSE_OCHRE_ACCENT = new THREE.Color('#dab962');
+
+const HEATHER_PLUM_DARK = new THREE.Color('#a68e9e');
+const HEATHER_PLUM_LIGHT = new THREE.Color('#bfa6b6');
+
+const GRANITE_DARK = new THREE.Color('#adb3b5');
+const GRANITE_LIGHT = new THREE.Color('#c2c8c6');
+
+export function Foliage() {
+  const windUniformsRef = useRef<WindUniforms>({
     uTime: { value: 0 },
     uWindStrength: { value: 0.25 }
   });
+
+  const [loadedParts, setLoadedParts] = useState<LoadedFoliageParts | null>(null);
 
   const {
     grassEntries,
@@ -318,8 +372,8 @@ export function Foliage() {
     const boulders: TransformEntry[] = [];
     const trees: TransformEntry[] = [];
 
-    // 3,200 wind-animated coastal grass & reed tufts blanketing the moorland
-    for (let i = 0; i < 6500 && grass.length < 3200; i++) {
+    // 4,500 wind-animated coastal grass & reed tufts blanketing the moorland
+    for (let i = 0; i < 9000 && grass.length < 4500; i++) {
       const onIsle = i % 18 === 0;
       const x = onIsle ? -48 + rng() * 26 : -105 + rng() * 205;
       const z = onIsle ? 124 + rng() * 24 : -90 + rng() * 118;
@@ -330,21 +384,21 @@ export function Foliage() {
       const surf = getSurfaceMaterial(x, z);
       if (surf !== 'grass') continue;
 
-      const scale = 0.72 + rng() * 0.95;
+      const scale = 0.95 + rng() * 1.05;
       grass.push({
         x,
-        y: h - 0.04,
+        y: h - 0.06,
         z,
         rotX: 0,
         rotY: rng() * Math.PI * 2,
         rotZ: 0,
-        sx: scale * (0.85 + rng() * 0.45),
-        sy: scale * (0.75 + rng() * 0.65),
-        sz: scale * (0.85 + rng() * 0.45)
+        sx: scale * (1.15 + rng() * 0.5),
+        sy: scale * (0.85 + rng() * 0.55),
+        sz: scale * (1.15 + rng() * 0.5)
       });
     }
 
-    // Coastal gorse bushes (ajoncs)
+    // Coastal gorse bushes (ajoncs) — min.y = 0 grounded cleanly
     for (let i = 0; i < 1900 && gorse.length < 260; i++) {
       const x = -110 + rng() * 220;
       const z = -95 + rng() * 125;
@@ -354,21 +408,21 @@ export function Foliage() {
       const surf = getSurfaceMaterial(x, z);
       if (surf !== 'grass') continue;
 
-      const scale = 0.62 + rng() * 0.82;
+      const scale = 0.72 + rng() * 0.85;
       gorse.push({
         x,
-        y: h + 0.18 * scale,
+        y: h - 0.04,
         z,
         rotX: (rng() - 0.5) * 0.14,
         rotY: rng() * Math.PI * 2,
         rotZ: (rng() - 0.5) * 0.14,
         sx: scale * (0.95 + rng() * 0.35),
-        sy: scale * (0.68 + rng() * 0.32),
+        sy: scale * (0.82 + rng() * 0.34),
         sz: scale * (0.95 + rng() * 0.35)
       });
     }
 
-    // Low heather cushions (bruyère)
+    // Low heather cushions (bruyère) — min.y = 0 grounded cleanly
     for (let i = 0; i < 2000 && heather.length < 340; i++) {
       const x = -110 + rng() * 220;
       const z = -95 + rng() * 130;
@@ -378,21 +432,21 @@ export function Foliage() {
       const surf = getSurfaceMaterial(x, z);
       if (surf !== 'grass') continue;
 
-      const scale = 0.52 + rng() * 0.68;
+      const scale = 0.62 + rng() * 0.72;
       heather.push({
         x,
-        y: h + 0.08 * scale,
+        y: h - 0.03,
         z,
         rotX: (rng() - 0.5) * 0.12,
         rotY: rng() * Math.PI * 2,
         rotZ: (rng() - 0.5) * 0.12,
-        sx: scale * 1.25,
-        sy: scale * 0.48,
-        sz: scale * 1.25
+        sx: scale * 1.35,
+        sy: scale * 0.76,
+        sz: scale * 1.05
       });
     }
 
-    // Windswept Breton coastal pines / gnarled hawthorns along upper ridges
+    // Windswept Breton coastal pines along upper ridges (min.y ~ 0.007)
     for (let i = 0; i < 500 && trees.length < 22; i++) {
       const x = -98 + rng() * 190;
       const z = -92 + rng() * 78;
@@ -403,7 +457,6 @@ export function Foliage() {
       const surf = getSurfaceMaterial(x, z);
       if (surf !== 'grass') continue;
 
-      // Ensure trees don't crowd each other
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 9.5)) continue;
 
       const scale = 0.85 + rng() * 0.55;
@@ -411,7 +464,7 @@ export function Foliage() {
         x,
         y: h - 0.15,
         z,
-        rotX: 0.08 + rng() * 0.07, // windswept lean inland
+        rotX: 0.08 + rng() * 0.07,
         rotY: rng() * Math.PI * 2,
         rotZ: (rng() - 0.5) * 0.08,
         sx: scale,
@@ -420,7 +473,7 @@ export function Foliage() {
       });
     }
 
-    // Coastal granite boulders on rocky shores, headlands & Isle of the Bell
+    // Coastal granite boulders (centered at (0,0,0))
     for (let i = 0; i < 1050 && boulders.length < 110; i++) {
       const onIsle = i % 7 === 0;
       const x = onIsle ? -48 + rng() * 26 : -115 + rng() * 230;
@@ -434,18 +487,18 @@ export function Foliage() {
       const scale = 0.58 + rng() * 1.5;
       boulders.push({
         x,
-        y: h + scale * 0.22,
+        y: h - scale * 0.12,
         z,
-        rotX: rng() * Math.PI,
+        rotX: (rng() - 0.5) * 0.45,
         rotY: rng() * Math.PI * 2,
-        rotZ: rng() * Math.PI,
+        rotZ: (rng() - 0.5) * 0.45,
         sx: scale * (0.9 + rng() * 0.5),
         sy: scale * (0.62 + rng() * 0.42),
         sz: scale * (0.9 + rng() * 0.5)
       });
     }
 
-    // Standing megalith menhirs in an ancient Finistère arc around (-65, -32)
+    // Standing megalith menhirs in an ancient Finistère arc around (-65, -32), min.y = 0
     const menhirOffsets: Array<{ dx: number; dz: number; hScale: number; tilt: number }> = [
       { dx: -4.8, dz: -2.2, hScale: 1.15, tilt: 0.04 },
       { dx: -2.0, dz: -4.5, hScale: 1.35, tilt: -0.05 },
@@ -462,7 +515,7 @@ export function Foliage() {
       const my = getTerrainHeight(mx, mz);
       return {
         x: mx,
-        y: my + 1.65 * m.hScale,
+        y: my - 0.3 * m.hScale,
         z: mz,
         rotX: m.tilt,
         rotY: idx * 0.85,
@@ -483,153 +536,201 @@ export function Foliage() {
     };
   }, []);
 
-  const geometriesAndMaterials = useMemo(() => {
-    const grassGeo = createGrassTuftGeometry();
-    const grassMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      roughness: 0.86,
-      metalness: 0.02,
-      side: THREE.DoubleSide
-    });
+  useEffect(() => {
+    let cancelled = false;
+    const disposableMaterials: THREE.Material[] = [];
 
-    grassMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = grassUniformsRef.current.uTime;
-      shader.uniforms.uWindStrength = grassUniformsRef.current.uWindStrength;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform float uTime;
-           uniform float uWindStrength;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           float bladeHeightMask = clamp(position.y * 1.4, 0.0, 1.0);
-           vec4 instWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-           float gust = sin(uTime * 2.1 + instWorld.x * 0.28 + instWorld.z * 0.22)
-                      + 0.45 * sin(uTime * 4.3 + instWorld.x * 0.65 - instWorld.z * 0.48);
-           transformed.x += gust * uWindStrength * bladeHeightMask * bladeHeightMask;
-           transformed.z += gust * 0.6 * uWindStrength * bladeHeightMask * bladeHeightMask;`
-        );
-    };
-    grassMat.customProgramCacheKey = () => 'breton-wind-grass-v1';
+    Promise.all([
+      AssetManager.extractInstancedParts('grass_tuft'),
+      AssetManager.extractInstancedParts('gorse_bush'),
+      AssetManager.extractInstancedParts('heather_bush'),
+      AssetManager.extractInstancedParts('coastal_pine'),
+      AssetManager.extractInstancedParts('coastal_boulder'),
+      AssetManager.extractInstancedParts('menhir_monolith')
+    ])
+      .then(([rawGrass, rawGorse, rawHeather, rawPine, rawBoulder, rawMenhir]) => {
+        if (cancelled) return;
 
-    const bushGeo = createOrganicShrubGeometry(0.64, 3.8, [0.18, 0.25, 0.12], [0.34, 0.42, 0.2]);
-    const bushMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02
-    });
+        const grassParts = rawGrass.map((part, idx) => {
+          const mat = applyWindSwayShader(part.material, windUniformsRef.current, {
+            heightScale: 1.4,
+            amplitudeScale: 1.0,
+            cacheKey: `breton-wind-grass-glb-v1-${idx}`
+          });
+          configureStandardMaterial(mat, {
+            colorRgb: [5.2, 5.6, 4.4],
+            roughness: 0.9,
+            metalness: 0,
+            envMapIntensity: 0.68
+          });
+          disposableMaterials.push(mat);
+          return { ...part, material: mat };
+        });
 
-    const bloomGeo = createOrganicShrubGeometry(0.36, 5.2, [0.58, 0.46, 0.1], [0.92, 0.76, 0.18]);
-    bloomGeo.translate(0.06, 0.28, 0.04);
-    const bloomMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      roughness: 0.82,
-      metalness: 0.02
-    });
+        const gorseParts = rawGorse.map((part, idx) => {
+          const mat = applyWindSwayShader(part.material, windUniformsRef.current, {
+            heightScale: 1.2,
+            amplitudeScale: 0.24,
+            cacheKey: `breton-wind-gorse-glb-v1-${idx}`
+          });
+          configureStandardMaterial(mat, {
+            colorRgb: [3.2, 3.5, 2.8],
+            roughness: 0.92,
+            metalness: 0,
+            envMapIntensity: 0.65
+          });
+          disposableMaterials.push(mat);
+          return { ...part, material: mat };
+        });
 
-    const heatherGeo = createOrganicShrubGeometry(0.5, 4.4, [0.28, 0.2, 0.28], [0.56, 0.36, 0.54]);
-    const heatherMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      roughness: 0.9,
-      metalness: 0.02
-    });
+        const heatherParts = rawHeather.map((part, idx) => {
+          const mat = applyWindSwayShader(part.material, windUniformsRef.current, {
+            heightScale: 1.35,
+            amplitudeScale: 0.18,
+            cacheKey: `breton-wind-heather-glb-v1-${idx}`
+          });
+          configureStandardMaterial(mat, {
+            colorRgb: [2.1, 1.9, 2.2],
+            roughness: 0.92,
+            metalness: 0,
+            envMapIntensity: 0.65
+          });
+          disposableMaterials.push(mat);
+          return { ...part, material: mat };
+        });
 
-    const boulderGeo = displaceRockGeometry(new THREE.IcosahedronGeometry(0.88, 2), 0.28, 2.7);
-    const cliffMat = AssetManager.createCliffRockMaterial({
-      repeat: [1, 1],
-      tint: '#b8bfbc',
-      cacheKey: 'boulder-cliff-pbr'
-    });
+        const pineParts = rawPine.map((part, idx) => {
+          const isLeaves =
+            part.material.name?.includes('leaves') || part.name?.includes('_1') || idx === 1;
+          const isBranches = part.material.name?.includes('branches') || idx === 0;
+          const mat =
+            isLeaves || isBranches
+              ? applyWindSwayShader(part.material, windUniformsRef.current, {
+                  heightScale: 0.3,
+                  heightOffset: 1.4,
+                  amplitudeScale: isLeaves ? 0.34 : 0.16,
+                  cacheKey: `breton-wind-pine-glb-v1-${idx}`
+                })
+              : part.material.clone();
+          configureStandardMaterial(mat, {
+            color: isLeaves ? '#8f9b7e' : '#a89f94',
+            roughness: isLeaves ? 0.9 : 0.92,
+            metalness: 0,
+            envMapIntensity: 0.55
+          });
+          disposableMaterials.push(mat);
+          return { ...part, material: mat };
+        });
 
-    const menhirGeo = displaceRockGeometry(new THREE.CylinderGeometry(0.42, 0.74, 3.8, 9, 5), 0.16, 1.9);
-    const menhirMat = AssetManager.createCliffRockMaterial({
-      repeat: [1, 2],
-      tint: '#a7ada8',
-      cacheKey: 'menhir-cliff-pbr'
-    });
+        const boulderParts = rawBoulder.map((part) => {
+          const mat = part.material.clone();
+          configureStandardMaterial(mat, {
+            color: '#ffffff',
+            roughness: 0.8,
+            metalness: 0.02,
+            envMapIntensity: 0.75
+          });
+          disposableMaterials.push(mat);
+          return { ...part, material: mat };
+        });
 
-    // Windswept Breton pine trunk & layered canopies
-    const trunkGeo = new THREE.CylinderGeometry(0.14, 0.26, 3.6, 8, 3);
-    trunkGeo.translate(0, 1.8, 0);
-    const trunkMat = AssetManager.createWeatheredWoodMaterial({
-      repeat: [1, 2],
-      tint: '#7d6958',
-      cacheKey: 'pine-bark-pbr'
-    });
+        const menhirParts = rawMenhir.map((part) => {
+          const mat = part.material.clone();
+          configureStandardMaterial(mat, {
+            color: '#ffffff',
+            roughness: 0.8,
+            metalness: 0.02,
+            envMapIntensity: 0.75
+          });
+          disposableMaterials.push(mat);
+          return { ...part, material: mat };
+        });
 
-    const canopyLowGeo = createOrganicShrubGeometry(1.75, 2.2, [0.12, 0.2, 0.14], [0.26, 0.37, 0.24]);
-    canopyLowGeo.scale(1.25, 0.62, 1.05);
-    canopyLowGeo.translate(0.35, 3.35, 0.18);
+        setLoadedParts({
+          grassParts,
+          gorseParts,
+          heatherParts,
+          pineParts,
+          boulderParts,
+          menhirParts,
+          disposableMaterials
+        });
+      })
+      .catch(() => {
+        // Ignore load cancellation on unmount
+      });
 
-    const canopyTopGeo = createOrganicShrubGeometry(1.25, 2.8, [0.14, 0.22, 0.16], [0.3, 0.42, 0.27]);
-    canopyTopGeo.scale(1.18, 0.58, 0.98);
-    canopyTopGeo.translate(0.65, 4.35, 0.32);
-
-    const canopyMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02
-    });
-
-    return {
-      grassGeo,
-      grassMat,
-      bushGeo,
-      bushMat,
-      bloomGeo,
-      bloomMat,
-      heatherGeo,
-      heatherMat,
-      boulderGeo,
-      cliffMat,
-      menhirGeo,
-      menhirMat,
-      trunkGeo,
-      trunkMat,
-      canopyLowGeo,
-      canopyTopGeo,
-      canopyMat
+    return () => {
+      cancelled = true;
+      for (const mat of disposableMaterials) {
+        mat.dispose();
+      }
     };
   }, []);
 
-  useEffect(() => {
-    populateInstancedMesh(grassRef.current, grassEntries, (i, _e, out) => {
+  const grassColorFn = useMemo(
+    () => (i: number, _e: TransformEntry, out: THREE.Color) => {
       const mod = (i * 2654435761) >>> 0;
       const t = (mod % 1000) / 1000;
-      if (t < 0.55) {
-        out.setRGB(0.42 + t * 0.16, 0.52 + t * 0.14, 0.28 + t * 0.08);
-      } else if (t < 0.85) {
-        // Dry golden Breton moorland grass
-        out.setRGB(0.62 + (t - 0.55) * 0.3, 0.58 + (t - 0.55) * 0.2, 0.31);
+      if (t < 0.62) {
+        out.copy(GRASS_SAGE_DARK).lerp(GRASS_SAGE_MID, t / 0.62);
+      } else if (t < 0.88) {
+        out.copy(GRASS_SAGE_MID).lerp(GRASS_DRY_RUSH, (t - 0.62) / 0.26);
       } else {
-        // Dark coastal rush
-        out.setRGB(0.32, 0.42, 0.26);
+        out.copy(GRASS_SAGE_DARK);
       }
-    });
-    populateInstancedMesh(gorseBushRef.current, gorseEntries);
-    populateInstancedMesh(gorseBloomRef.current, gorseEntries);
-    populateInstancedMesh(heatherRef.current, heatherEntries);
-    populateInstancedMesh(boulderRef.current, boulderEntries);
-    populateInstancedMesh(menhirRef.current, menhirEntries);
-    populateInstancedMesh(treeTrunkRef.current, treeEntries);
-    populateInstancedMesh(treeCanopyLowRef.current, treeEntries);
-    populateInstancedMesh(treeCanopyTopRef.current, treeEntries);
-  }, [grassEntries, gorseEntries, heatherEntries, boulderEntries, menhirEntries, treeEntries]);
+    },
+    []
+  );
+
+  const gorseFoliageColorFn = useMemo(
+    () => (i: number, _e: TransformEntry, out: THREE.Color) => {
+      const mod = (i * 2246822519) >>> 0;
+      const t = (mod % 1000) / 1000;
+      out.copy(GORSE_GREEN_DARK).lerp(GORSE_GREEN_MID, t);
+    },
+    []
+  );
+
+  const gorseCrownColorFn = useMemo(
+    () => (i: number, _e: TransformEntry, out: THREE.Color) => {
+      const mod = (i * 3266489917) >>> 0;
+      const t = (mod % 1000) / 1000;
+      if (t < 0.52) {
+        out.copy(GORSE_GREEN_DARK).lerp(GORSE_GREEN_MID, t / 0.52);
+      } else {
+        out.copy(GORSE_OCHRE_LOW).lerp(GORSE_OCHRE_ACCENT, (t - 0.52) / 0.48);
+      }
+    },
+    []
+  );
+
+  const heatherColorFn = useMemo(
+    () => (i: number, _e: TransformEntry, out: THREE.Color) => {
+      const mod = (i * 668265263) >>> 0;
+      const t = (mod % 1000) / 1000;
+      out.copy(HEATHER_PLUM_DARK).lerp(HEATHER_PLUM_LIGHT, t);
+    },
+    []
+  );
+
+  const graniteColorFn = useMemo(
+    () => (i: number, _e: TransformEntry, out: THREE.Color) => {
+      const mod = (i * 374761393) >>> 0;
+      const t = (mod % 1000) / 1000;
+      out.copy(GRANITE_DARK).lerp(GRANITE_LIGHT, t);
+    },
+    []
+  );
 
   useFrame((state) => {
     const { wind, weather } = useGameStore.getState().worldState;
-    grassUniformsRef.current.uTime.value = state.clock.elapsedTime;
+    windUniformsRef.current.uTime.value = state.clock.elapsedTime;
     const weatherMult = weather === 'squall' ? 1.65 : weather === 'drizzle' ? 1.15 : 1.0;
-    grassUniformsRef.current.uWindStrength.value =
-      Math.min(0.45, (0.08 + wind.speedKnots * 0.011) * weatherMult);
+    windUniformsRef.current.uWindStrength.value = Math.min(
+      0.45,
+      (0.08 + wind.speedKnots * 0.011) * weatherMult
+    );
   });
 
   const largeBoulders = useMemo(
@@ -639,99 +740,80 @@ export function Foliage() {
 
   return (
     <group name="coastal-foliage">
-      {/* 3,200 wind-animated coastal grass & reed tufts */}
-      <instancedMesh
-        ref={grassRef}
-        args={[
-          geometriesAndMaterials.grassGeo,
-          geometriesAndMaterials.grassMat,
-          grassEntries.length
-        ]}
-        receiveShadow
-      />
+      {loadedParts && (
+        <>
+          {loadedParts.grassParts.map((part, idx) => (
+            <InstancedPartMesh
+              key={`grass-${idx}`}
+              name={`grass-tuft-part-${idx}`}
+              part={part}
+              entries={grassEntries}
+              colorFn={grassColorFn}
+              receiveShadow
+            />
+          ))}
 
-      <instancedMesh
-        ref={gorseBushRef}
-        args={[
-          geometriesAndMaterials.bushGeo,
-          geometriesAndMaterials.bushMat,
-          gorseEntries.length
-        ]}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={gorseBloomRef}
-        args={[
-          geometriesAndMaterials.bloomGeo,
-          geometriesAndMaterials.bloomMat,
-          gorseEntries.length
-        ]}
-        castShadow
-      />
-      <instancedMesh
-        ref={heatherRef}
-        args={[
-          geometriesAndMaterials.heatherGeo,
-          geometriesAndMaterials.heatherMat,
-          heatherEntries.length
-        ]}
-        receiveShadow
-      />
-      <instancedMesh
-        ref={boulderRef}
-        args={[
-          geometriesAndMaterials.boulderGeo,
-          geometriesAndMaterials.cliffMat,
-          boulderEntries.length
-        ]}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={menhirRef}
-        args={[
-          geometriesAndMaterials.menhirGeo,
-          geometriesAndMaterials.menhirMat,
-          menhirEntries.length
-        ]}
-        castShadow
-        receiveShadow
-      />
+          {loadedParts.gorseParts.map((part, idx) => (
+            <InstancedPartMesh
+              key={`gorse-${idx}`}
+              name={`gorse-bush-part-${idx}`}
+              part={part}
+              entries={gorseEntries}
+              colorFn={idx === 1 ? gorseCrownColorFn : gorseFoliageColorFn}
+              castShadow
+              receiveShadow
+            />
+          ))}
 
-      {/* Windswept Breton pines */}
-      <instancedMesh
-        ref={treeTrunkRef}
-        args={[
-          geometriesAndMaterials.trunkGeo,
-          geometriesAndMaterials.trunkMat,
-          treeEntries.length
-        ]}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={treeCanopyLowRef}
-        args={[
-          geometriesAndMaterials.canopyLowGeo,
-          geometriesAndMaterials.canopyMat,
-          treeEntries.length
-        ]}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={treeCanopyTopRef}
-        args={[
-          geometriesAndMaterials.canopyTopGeo,
-          geometriesAndMaterials.canopyMat,
-          treeEntries.length
-        ]}
-        castShadow
-        receiveShadow
-      />
+          {loadedParts.heatherParts.map((part, idx) => (
+            <InstancedPartMesh
+              key={`heather-${idx}`}
+              name={`heather-bush-part-${idx}`}
+              part={part}
+              entries={heatherEntries}
+              colorFn={heatherColorFn}
+              receiveShadow
+            />
+          ))}
 
-      {/* Circling Atlantic seagulls */}
+          {loadedParts.boulderParts.map((part, idx) => (
+            <InstancedPartMesh
+              key={`boulder-${idx}`}
+              name={`coastal-boulder-part-${idx}`}
+              part={part}
+              entries={boulderEntries}
+              colorFn={graniteColorFn}
+              castShadow
+              receiveShadow
+            />
+          ))}
+
+          {loadedParts.menhirParts.map((part, idx) => (
+            <InstancedPartMesh
+              key={`menhir-${idx}`}
+              name={`menhir-monolith-part-${idx}`}
+              part={part}
+              entries={menhirEntries}
+              colorFn={graniteColorFn}
+              castShadow
+              receiveShadow
+            />
+          ))}
+
+          {loadedParts.pineParts.map((part, idx) => (
+            <InstancedPartMesh
+              key={`pine-${idx}`}
+              name={`coastal-pine-part-${idx}`}
+              part={part}
+              entries={treeEntries}
+              castShadow
+              receiveShadow
+            />
+          ))}
+        </>
+      )}
+
+      {/* Circling Atlantic seagulls (animated SkinnedMesh GLB) */}
       <CirclingSeagulls />
 
       {/* Fixed Rapier colliders for megalith menhirs */}
@@ -739,7 +821,7 @@ export function Foliage() {
         {menhirEntries.map((m, idx) => (
           <CuboidCollider
             key={`menhir-col-${idx}`}
-            position={[m.x, m.y, m.z]}
+            position={[m.x, m.y + 1.9 * m.sy, m.z]}
             rotation={[m.rotX, m.rotY, m.rotZ]}
             args={[0.58 * m.sx, 1.75 * m.sy, 0.52 * m.sz]}
           />

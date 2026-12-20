@@ -23,12 +23,12 @@ const WEATHER_FOG_DENSITY: Record<WeatherType, number> = {
 };
 
 const COLOR_DAY_CLEAR = new THREE.Color('#9cb4c2');
-const COLOR_DAY_MIST = new THREE.Color('#8c9da4');
+const COLOR_DAY_MIST = new THREE.Color('#829199');
 const COLOR_DAY_SQUALL = new THREE.Color('#4a5861');
-const COLOR_DUSK = new THREE.Color('#c97d5b');
+const COLOR_DUSK = new THREE.Color('#b0775e');
 const COLOR_NIGHT = new THREE.Color('#13202c');
-const COLOR_SUN_MIDDAY = new THREE.Color('#fff1d6');
-const COLOR_SUN_LOW = new THREE.Color('#f7a96d');
+const COLOR_SUN_MIDDAY = new THREE.Color('#e2e8ea');
+const COLOR_SUN_LOW = new THREE.Color('#e3a274');
 const COLOR_MOON = new THREE.Color('#7fa2c9');
 
 const COLOR_DEEP_DAY = new THREE.Color('#0d2b38');
@@ -269,8 +269,8 @@ export function Ocean() {
   const { scene } = useThree();
   const gwelBlendRef = useRef<number>(0);
 
-  const tmpSkyColor = useMemo(() => new THREE.Color('#7f9097'), []);
-  const tmpSunColor = useMemo(() => new THREE.Color('#fff1d6'), []);
+  const tmpSkyColor = useMemo(() => new THREE.Color('#829199'), []);
+  const tmpSunColor = useMemo(() => new THREE.Color('#e2e8ea'), []);
   const tmpDeepColor = useMemo(() => new THREE.Color('#0d2b38'), []);
   const tmpShallowColor = useMemo(() => new THREE.Color('#1f6b6c'), []);
   const tmpSunDir = useMemo(() => new THREE.Vector3(-0.5, 0.65, 0.45).normalize(), []);
@@ -313,11 +313,11 @@ export function Ocean() {
         uWaveDir: { value: waveDirs },
         uWaveParams: { value: waveParams },
         uSunDir: { value: new THREE.Vector3(-0.5, 0.65, 0.45).normalize() },
-        uSunColor: { value: new THREE.Color('#fff1d6') },
-        uSkyColor: { value: new THREE.Color('#7f9097') },
+        uSunColor: { value: new THREE.Color('#e2e8ea') },
+        uSkyColor: { value: new THREE.Color('#829199') },
         uDeepColor: { value: new THREE.Color('#0d2b38') },
         uShallowColor: { value: new THREE.Color('#1f6b6c') },
-        uFogColor: { value: new THREE.Color('#7f9097') },
+        uFogColor: { value: new THREE.Color('#829199') },
         uFogDensity: { value: 0.0125 },
         uTideHeight: { value: 0.15 },
         uGwelVision: { value: 0.0 }
@@ -379,12 +379,19 @@ export function Ocean() {
       const sunZ = 35;
       tmpSunDir.set(sunX, sunY, sunZ).normalize();
 
-      const weatherAtten = weather === 'squall' ? 0.45 : weather === 'drizzle' ? 0.65 : 1.0;
-      const sunIntensity = (0.55 + 0.75 * dayFactor) * weatherAtten;
-      tmpSunColor
-        .copy(COLOR_SUN_LOW)
-        .lerp(COLOR_SUN_MIDDAY, Math.min(1, dayFactor * 1.3))
-        .multiplyScalar(sunIntensity);
+      const weatherAtten = weather === 'squall' ? 0.55 : weather === 'drizzle' ? 0.72 : weather === 'mist' ? 0.88 : 1.0;
+      const sunIntensity = (0.55 + 0.55 * dayFactor) * weatherAtten;
+      if (weather !== 'clear') {
+        tmpSunColor
+          .copy(COLOR_SUN_MIDDAY)
+          .lerp(COLOR_SUN_LOW, twilightFactor * 0.35)
+          .multiplyScalar(sunIntensity);
+      } else {
+        tmpSunColor
+          .copy(COLOR_SUN_LOW)
+          .lerp(COLOR_SUN_MIDDAY, Math.min(1, dayFactor * 1.3))
+          .multiplyScalar(sunIntensity);
+      }
     } else {
       tmpSunDir.set(35, 48, -25).normalize();
       tmpSunColor.copy(COLOR_MOON).multiplyScalar(0.42);

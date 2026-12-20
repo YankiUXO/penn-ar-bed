@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { CapsuleCollider, RigidBody } from '@react-three/rapier';
 import { LANDMARK_COORDS, getTerrainHeight } from '@penn-ar-bed/shared';
 import { useGameStore } from '../../state/gameStore';
+import { AssetManager } from '../assets/AssetManager';
 import type { InteractionTarget } from '../player/InteractionRay';
 
 export type NpcId = 'yannig_ar_bleiz' | 'katell_ar_gwern';
@@ -14,29 +15,35 @@ export interface NPCEntityProps {
 }
 
 interface NpcVisualConfig {
+  assetId: 'npc_yannig' | 'npc_katell';
   name: string;
   role: string;
   x: number;
   z: number;
   defaultYaw: number;
+  eyeHeight: number;
   interactionLabel: string;
 }
 
 const NPC_CONFIGS: Record<NpcId, NpcVisualConfig> = {
   yannig_ar_bleiz: {
+    assetId: 'npc_yannig',
     name: 'Yannig ar Bleiz',
     role: 'Charpentier de marine',
     x: LANDMARK_COORDS.yannig.x,
     z: LANDMARK_COORDS.yannig.z,
     defaultYaw: -0.75,
+    eyeHeight: 1.56,
     interactionLabel: 'Parler à Yannig ar Bleiz'
   },
   katell_ar_gwern: {
+    assetId: 'npc_katell',
     name: 'Katell ar Gwern',
     role: 'Herboriste des landes',
     x: LANDMARK_COORDS.katell.x,
     z: LANDMARK_COORDS.katell.z,
     defaultYaw: 0.95,
+    eyeHeight: 1.49,
     interactionLabel: 'Parler à Katell ar Gwern'
   }
 };
@@ -63,9 +70,15 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
     [npcId, config.interactionLabel]
   );
 
+  const [npcModel, setNpcModel] = useState<THREE.Group | null>(null);
+
   const rootGroupRef = useRef<THREE.Group>(null);
   const bodyTurnRef = useRef<THREE.Group>(null);
-  const headRef = useRef<THREE.Group>(null);
+  const mixerRef = useRef<THREE.AnimationMixer | null>(null);
+  const headBoneRef = useRef<THREE.Object3D | null>(null);
+  const headRestQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion());
+  const headOffsetEuler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
+  const headOffsetQuat = useMemo(() => new THREE.Quaternion(), []);
   const currentBodyYaw = useRef(config.defaultYaw);
   const currentHeadYaw = useRef(0);
   const currentHeadPitch = useRef(0);
@@ -91,75 +104,95 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
     return config.role;
   }, [npcId, flags, config.role]);
 
-  const materials = useMemo(() => {
-    const skin = new THREE.MeshStandardMaterial({
-      color: npcId === 'yannig_ar_bleiz' ? '#c99c7c' : '#d6b298',
-      roughness: 0.72,
-      metalness: 0.02
-    });
-    const woolTunic = new THREE.MeshStandardMaterial({
-      color: npcId === 'yannig_ar_bleiz' ? '#364958' : '#2d3f35',
-      roughness: 0.9,
-      metalness: 0.02
-    });
-    const cloakOrApron = new THREE.MeshStandardMaterial({
-      color: npcId === 'yannig_ar_bleiz' ? '#6e4e37' : '#222b26',
-      roughness: 0.86,
-      metalness: 0.04
-    });
-    const linen = new THREE.MeshStandardMaterial({
-      color: '#ded7c8',
-      roughness: 0.85,
-      metalness: 0.01
-    });
-    const darkWool = new THREE.MeshStandardMaterial({
-      color: '#25282c',
-      roughness: 0.88,
-      metalness: 0.03
-    });
-    const leather = new THREE.MeshStandardMaterial({
-      color: '#4b3423',
-      roughness: 0.72,
-      metalness: 0.08
-    });
-    const wood = new THREE.MeshStandardMaterial({
-      color: '#6e5239',
-      roughness: 0.8,
-      metalness: 0.03
-    });
-    const hemp = new THREE.MeshStandardMaterial({
-      color: '#a89368',
-      roughness: 0.92,
-      metalness: 0.02
-    });
-    const beardHair = new THREE.MeshStandardMaterial({
-      color: npcId === 'yannig_ar_bleiz' ? '#4a382c' : '#58524d',
-      roughness: 0.88
-    });
-    const herbGreen = new THREE.MeshStandardMaterial({
-      color: '#4b6b42',
-      roughness: 0.85
-    });
+  useEffect(() => {
+    let cancelled = false;
+    let localMixer: THREE.AnimationMixer | null = null;
+    const clonedMaterials: THREE.Material[] = [];
 
-    return {
-      skin,
-      woolTunic,
-      cloakOrApron,
-      linen,
-      darkWool,
-      leather,
-      wood,
-      hemp,
-      beardHair,
-      herbGreen
+    const muteNpcMaterial = (rawMat: THREE.Material): THREE.Material => {
+      const mat = rawMat.clone();
+      clonedMaterials.push(mat);
+      if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        const stdMat = mat as THREE.MeshStandardMaterial;
+        const matName = stdMat.name.toLowerCase();
+        if (matName === 'red') {
+          stdMat.color.set('#47535b');
+        } else {
+          const hsl = { h: 0, s: 0, l: 0 };
+          stdMat.color.getHSL(hsl);
+          if (hsl.s > 0.32) {
+            hsl.s *= 0.42;
+            if (matName !== 'skin') {
+              hsl.l = THREE.MathUtils.lerp(hsl.l, 0.24, 0.2);
+            }
+            stdMat.color.setHSL(hsl.h, hsl.s, hsl.l);
+          }
+        }
+        stdMat.roughness = Math.max(stdMat.roughness, 0.82);
+        stdMat.metalness = Math.min(stdMat.metalness, 0.05);
+        stdMat.envMapIntensity = 0.6;
+        stdMat.needsUpdate = true;
+      }
+      return mat;
     };
-  }, [npcId]);
 
-  useFrame((state, delta) => {
+    AssetManager.loadGltf(config.assetId)
+      .then((group) => {
+        if (cancelled) return;
+
+        group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map(muteNpcMaterial);
+            } else if (mesh.material) {
+              mesh.material = muteNpcMaterial(mesh.material);
+            }
+          }
+        });
+
+        const headBone = group.getObjectByName('Head') ?? null;
+        headBoneRef.current = headBone;
+        if (headBone) {
+          headRestQuatRef.current.copy(headBone.quaternion);
+        }
+
+        if (group.animations.length > 0) {
+          localMixer = new THREE.AnimationMixer(group);
+          const idleClip =
+            THREE.AnimationClip.findByName(group.animations, 'idle') ?? group.animations[0];
+          const action = localMixer.clipAction(idleClip);
+          action.reset().play();
+          mixerRef.current = localMixer;
+        }
+
+        setNpcModel(group);
+      })
+      .catch((err) => {
+        console.error(`Failed to load NPC model "${config.assetId}"`, err);
+      });
+
+    return () => {
+      cancelled = true;
+      if (localMixer) {
+        localMixer.stopAllAction();
+      }
+      for (const mat of clonedMaterials) {
+        mat.dispose();
+      }
+      mixerRef.current = null;
+      headBoneRef.current = null;
+    };
+  }, [config.assetId]);
+
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const t = state.clock.elapsedTime;
     const store = useGameStore.getState();
     const [px, py, pz] = store.playerPos;
+
+    if (mixerRef.current) {
+      mixerRef.current.update(dt);
+    }
 
     const dx = px - worldPos[0];
     const dz = pz - worldPos[2];
@@ -176,10 +209,9 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
 
     if (bodyTurnRef.current) {
       bodyTurnRef.current.rotation.y = currentBodyYaw.current;
-      bodyTurnRef.current.position.y = Math.sin(t * 1.7 + (npcId === 'yannig_ar_bleiz' ? 0 : 1.5)) * 0.012;
     }
 
-    if (headRef.current) {
+    if (headBoneRef.current) {
       let desiredHeadYaw = 0;
       let desiredHeadPitch = 0;
       if (withinTurnRadius) {
@@ -187,8 +219,8 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
           Math.sin(targetWorldYaw - currentBodyYaw.current),
           Math.cos(targetWorldYaw - currentBodyYaw.current)
         );
-        desiredHeadYaw = THREE.MathUtils.clamp(diff, -0.65, 0.65);
-        const eyeDeltaY = py + 0.62 - (worldPos[1] + 1.56);
+        desiredHeadYaw = THREE.MathUtils.clamp(diff, -0.55, 0.55);
+        const eyeDeltaY = py + 0.8 - (worldPos[1] + config.eyeHeight);
         desiredHeadPitch = THREE.MathUtils.clamp(
           -Math.atan2(eyeDeltaY, Math.max(1.2, horizDist)),
           -0.25,
@@ -205,8 +237,9 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
         desiredHeadPitch,
         1 - Math.exp(-6.5 * dt)
       );
-      headRef.current.rotation.y = currentHeadYaw.current;
-      headRef.current.rotation.x = currentHeadPitch.current;
+      headOffsetEuler.set(currentHeadPitch.current, currentHeadYaw.current, 0, 'YXZ');
+      headOffsetQuat.setFromEuler(headOffsetEuler);
+      headBoneRef.current.quaternion.copy(headRestQuatRef.current).multiply(headOffsetQuat);
     }
 
     const targeted =
@@ -233,170 +266,7 @@ export function NPCEntity({ npcId }: NPCEntityProps) {
         name={`npc-${npcId}`}
       >
         <group ref={bodyTurnRef} rotation={[0, config.defaultYaw, 0]}>
-          {npcId === 'yannig_ar_bleiz' ? (
-            /* YANNIG AR BLEIZ — Dock shipwright in wool tunic/cap holding mallet & rope */
-            <>
-              {/* Boots & legs */}
-              <mesh position={[-0.12, 0.38, 0]} material={materials.darkWool} castShadow>
-                <cylinderGeometry args={[0.085, 0.075, 0.72, 8]} />
-              </mesh>
-              <mesh position={[0.12, 0.38, 0]} material={materials.darkWool} castShadow>
-                <cylinderGeometry args={[0.085, 0.075, 0.72, 8]} />
-              </mesh>
-              <mesh position={[-0.12, 0.08, 0.04]} material={materials.leather} castShadow>
-                <boxGeometry args={[0.13, 0.14, 0.22]} />
-              </mesh>
-              <mesh position={[0.12, 0.08, 0.04]} material={materials.leather} castShadow>
-                <boxGeometry args={[0.13, 0.14, 0.22]} />
-              </mesh>
-
-              {/* Woollen shipwright tunic */}
-              <mesh position={[0, 1.02, 0]} material={materials.woolTunic} castShadow>
-                <cylinderGeometry args={[0.21, 0.24, 0.68, 10]} />
-              </mesh>
-              {/* Leather belt & shipwright apron */}
-              <mesh position={[0, 0.82, 0.06]} material={materials.cloakOrApron} castShadow>
-                <boxGeometry args={[0.34, 0.42, 0.26]} />
-              </mesh>
-              <mesh position={[0, 0.86, 0]} material={materials.leather}>
-                <cylinderGeometry args={[0.245, 0.245, 0.07, 10]} />
-              </mesh>
-
-              {/* Left arm holding coiled hemp rope */}
-              <mesh
-                position={[0.26, 1.06, 0.05]}
-                rotation={[0.25, 0, -0.18]}
-                material={materials.woolTunic}
-                castShadow
-              >
-                <cylinderGeometry args={[0.06, 0.052, 0.54, 7]} />
-              </mesh>
-              <mesh position={[0.3, 0.8, 0.14]} material={materials.skin}>
-                <sphereGeometry args={[0.05, 7, 7]} />
-              </mesh>
-              <mesh
-                position={[0.31, 0.78, 0.18]}
-                rotation={[0.3, 0.4, 0]}
-                material={materials.hemp}
-                castShadow
-              >
-                <torusGeometry args={[0.12, 0.032, 6, 14]} />
-              </mesh>
-
-              {/* Right arm holding wooden shipwright mallet */}
-              <mesh
-                position={[-0.26, 1.05, 0.08]}
-                rotation={[-0.45, 0, 0.18]}
-                material={materials.woolTunic}
-                castShadow
-              >
-                <cylinderGeometry args={[0.06, 0.052, 0.54, 7]} />
-              </mesh>
-              <mesh position={[-0.3, 0.84, 0.22]} material={materials.skin}>
-                <sphereGeometry args={[0.05, 7, 7]} />
-              </mesh>
-              <group position={[-0.3, 0.86, 0.3]} rotation={[0.85, 0, 0.1]}>
-                <mesh material={materials.wood} castShadow>
-                  <cylinderGeometry args={[0.022, 0.025, 0.42, 6]} />
-                </mesh>
-                <mesh position={[0, 0.22, 0]} rotation={[0, 0, Math.PI / 2]} material={materials.wood} castShadow>
-                  <cylinderGeometry args={[0.065, 0.065, 0.18, 8]} />
-                </mesh>
-              </group>
-
-              {/* Head, beard & Breton fisherman's wool cap */}
-              <group ref={headRef} position={[0, 1.48, 0]}>
-                <mesh material={materials.skin} castShadow>
-                  <sphereGeometry args={[0.135, 12, 12]} />
-                </mesh>
-                <mesh position={[0, -0.055, 0.075]} material={materials.beardHair}>
-                  <sphereGeometry args={[0.105, 10, 10]} />
-                </mesh>
-                {/* Woollen cap */}
-                <mesh position={[0, 0.085, -0.01]} rotation={[-0.15, 0, 0]} material={materials.darkWool} castShadow>
-                  <cylinderGeometry args={[0.125, 0.145, 0.11, 10]} />
-                </mesh>
-                <mesh position={[0, 0.145, -0.02]} material={materials.darkWool}>
-                  <sphereGeometry args={[0.115, 10, 8]} />
-                </mesh>
-              </group>
-            </>
-          ) : (
-            /* KATELL AR GWERN — Moorland herbalist in dark cloak/linen coif with herb satchel */
-            <>
-              {/* Gown & cloak skirt */}
-              <mesh position={[0, 0.56, 0]} material={materials.woolTunic} castShadow receiveShadow>
-                <cylinderGeometry args={[0.18, 0.34, 1.06, 10]} />
-              </mesh>
-              {/* Dark moorland wool cloak & mantle */}
-              <mesh position={[0, 1.08, -0.02]} material={materials.cloakOrApron} castShadow>
-                <cylinderGeometry args={[0.2, 0.29, 0.62, 10]} />
-              </mesh>
-              <mesh position={[0, 1.32, 0]} material={materials.cloakOrApron} castShadow>
-                <torusGeometry args={[0.2, 0.065, 6, 14]} />
-              </mesh>
-
-              {/* Leather herb satchel slung at right hip */}
-              <group position={[-0.25, 0.78, 0.08]} rotation={[0.1, 0.2, -0.15]}>
-                <mesh material={materials.leather} castShadow>
-                  <boxGeometry args={[0.12, 0.22, 0.2]} />
-                </mesh>
-                <mesh position={[0, 0.12, 0]} material={materials.herbGreen}>
-                  <coneGeometry args={[0.06, 0.14, 5]} />
-                </mesh>
-              </group>
-
-              {/* Left arm holding wooden staff */}
-              <mesh
-                position={[0.23, 1.04, 0.06]}
-                rotation={[-0.25, 0, -0.14]}
-                material={materials.cloakOrApron}
-                castShadow
-              >
-                <cylinderGeometry args={[0.055, 0.05, 0.5, 7]} />
-              </mesh>
-              <mesh position={[0.28, 0.85, 0.18]} material={materials.skin}>
-                <sphereGeometry args={[0.045, 7, 7]} />
-              </mesh>
-              <mesh position={[0.31, 0.82, 0.2]} rotation={[0.04, 0, 0]} material={materials.wood} castShadow>
-                <cylinderGeometry args={[0.024, 0.02, 1.62, 7]} />
-              </mesh>
-
-              {/* Right arm holding herb bundle */}
-              <mesh
-                position={[-0.23, 1.02, 0.08]}
-                rotation={[-0.35, 0, 0.15]}
-                material={materials.cloakOrApron}
-                castShadow
-              >
-                <cylinderGeometry args={[0.055, 0.05, 0.5, 7]} />
-              </mesh>
-              <mesh position={[-0.26, 0.82, 0.22]} material={materials.skin}>
-                <sphereGeometry args={[0.045, 7, 7]} />
-              </mesh>
-              <mesh position={[-0.26, 0.86, 0.26]} rotation={[0.5, 0.2, 0]} material={materials.herbGreen}>
-                <coneGeometry args={[0.06, 0.18, 6]} />
-              </mesh>
-
-              {/* Head & Breton white linen coif */}
-              <group ref={headRef} position={[0, 1.48, 0]}>
-                <mesh material={materials.skin} castShadow>
-                  <sphereGeometry args={[0.125, 12, 12]} />
-                </mesh>
-                {/* Linen coif framing face */}
-                <mesh position={[0, 0.03, -0.02]} material={materials.linen} castShadow>
-                  <sphereGeometry args={[0.138, 12, 10]} />
-                </mesh>
-                <mesh position={[0, 0.12, -0.04]} rotation={[-0.25, 0, 0]} material={materials.linen} castShadow>
-                  <cylinderGeometry args={[0.11, 0.145, 0.18, 10]} />
-                </mesh>
-                {/* Face front cut forward */}
-                <mesh position={[0, -0.005, 0.045]} material={materials.skin}>
-                  <sphereGeometry args={[0.102, 10, 10]} />
-                </mesh>
-              </group>
-            </>
-          )}
+          {npcModel && <primitive object={npcModel} />}
         </group>
 
         {/* Floating name & status badge when targeted or nearby */}

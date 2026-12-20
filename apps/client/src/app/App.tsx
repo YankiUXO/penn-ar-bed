@@ -195,11 +195,11 @@ export function App() {
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
       <Canvas
         shadows="percentage"
-        dpr={[1, 2]}
+        dpr={[1, 1.75]}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.06
+          toneMappingExposure: 0.90
         }}
         camera={{ fov: 64, near: 0.15, far: 520 }}
       >

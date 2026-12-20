@@ -6,10 +6,29 @@ export interface InputManagerProps {
   onInteractTarget?: (target: InteractionTarget) => void;
 }
 
+const MOVEMENT_CODES = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'KeyZ',
+  'KeyQ',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Space',
+  'ShiftLeft',
+  'ShiftRight'
+]);
+
+const MOVEMENT_CHARS = new Set(['z', 'q', 's', 'd', 'w', 'a']);
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return target.isContentEditable || target.closest('[contenteditable="true"]') !== null;
 }
 
 export function InputManager({ onInteractTarget }: InputManagerProps) {
@@ -34,6 +53,11 @@ export function InputManager({ onInteractTarget }: InputManagerProps) {
 
       // Do not trigger global hotkeys while typing in inputs
       if (isEditableElement(e.target)) return;
+
+      // Never swallow or intercept ZQSD / WASD / Arrow movement keys
+      if (MOVEMENT_CODES.has(e.code) || (e.key && MOVEMENT_CHARS.has(e.key.toLowerCase()))) {
+        return;
+      }
 
       if (e.code === 'Tab' || e.code === 'KeyC') {
         if (state.openPanel === 'dialogue') return;

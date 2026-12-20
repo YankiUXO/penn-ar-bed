@@ -1,23 +1,68 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { RigidBody } from '@react-three/rapier';
+import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { POI_COORDS, QUAY_BOUNDS, getTerrainHeight } from '@penn-ar-bed/shared';
 import { useGameStore } from '../../state/gameStore';
 import { AssetManager } from '../assets/AssetManager';
 
+function createSmokeTexture(): THREE.Texture {
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+  if (typeof document !== 'undefined' && !isJsdom) {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(
+        size * 0.5,
+        size * 0.5,
+        size * 0.04,
+        size * 0.5,
+        size * 0.5,
+        size * 0.5
+      );
+      grad.addColorStop(0, 'rgba(218, 224, 228, 0.85)');
+      grad.addColorStop(0.38, 'rgba(198, 206, 212, 0.48)');
+      grad.addColorStop(0.75, 'rgba(176, 186, 194, 0.14)');
+      grad.addColorStop(1, 'rgba(170, 180, 188, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    }
+  }
+  const data = new Uint8Array([210, 218, 222, 0]);
+  return new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+}
+
 function ChimneySmoke({ origin }: { origin: [number, number, number] }) {
-  const puffsRef = useRef<Array<THREE.Mesh | null>>([]);
-  const mat = useMemo(
-    () =>
-      new THREE.MeshBasicMaterial({
-        color: '#cdd6da',
+  const puffsRef = useRef<Array<THREE.Sprite | null>>([]);
+  const { smokeTexture, materials } = useMemo(() => {
+    const tex = createSmokeTexture();
+    const mats = Array.from({ length: 8 }, () =>
+      new THREE.SpriteMaterial({
+        map: tex,
+        color: '#c9d2d6',
         transparent: true,
         opacity: 0.24,
         depthWrite: false
-      }),
-    []
-  );
+      })
+    );
+    return { smokeTexture: tex, materials: mats };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const mat of materials) {
+        mat.dispose();
+      }
+      smokeTexture.dispose();
+    };
+  }, [materials, smokeTexture]);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
@@ -27,86 +72,162 @@ function ChimneySmoke({ origin }: { origin: [number, number, number] }) {
     const wz = Math.cos(windRad);
 
     for (let i = 0; i < 8; i++) {
-      const m = puffsRef.current[i];
-      if (!m) continue;
+      const sprite = puffsRef.current[i];
+      if (!sprite) continue;
       const cycle = (t * 0.22 + i / 8) % 1;
       const rise = cycle * 7.5;
       const drift = cycle * cycle * (2.6 + wind.speedKnots * 0.14);
-      m.position.set(
+      sprite.position.set(
         origin[0] + wx * drift + Math.sin(t + i * 1.4) * 0.22 * cycle,
         origin[1] + rise,
         origin[2] + wz * drift + Math.cos(t * 0.8 + i) * 0.22 * cycle
       );
-      const scale = 0.32 + cycle * 1.45;
-      m.scale.setScalar(scale);
+      const scale = 0.65 + cycle * 2.4;
+      sprite.scale.set(scale, scale, 1);
+      materials[i].opacity = Math.sin(cycle * Math.PI) * 0.28;
     }
   });
 
   return (
     <group name="cottage-chimney-smoke">
-      {Array.from({ length: 8 }).map((_, i) => (
-        <mesh
+      {materials.map((mat, i) => (
+        <sprite
           key={`smoke-${i}`}
           ref={(el) => {
             puffsRef.current[i] = el;
           }}
           material={mat}
-        >
-          <icosahedronGeometry args={[0.55, 1]} />
-        </mesh>
+        />
       ))}
     </group>
   );
 }
 
-export function Hamlet() {
-  const materials = useMemo(() => {
-    const granite = AssetManager.createGraniteMaterial({
-      repeat: [2, 2],
-      tint: '#d8dad6',
-      cacheKey: 'hamlet-granite'
-    });
-    const darkGranite = AssetManager.createGraniteMaterial({
-      repeat: [2, 2],
-      tint: '#a7acab',
-      cacheKey: 'hamlet-dark-granite'
-    });
-    const cliff = AssetManager.createCliffRockMaterial({
-      repeat: [2, 3],
-      tint: '#b2b8b7',
-      cacheKey: 'hamlet-cliff'
-    });
-    const wood = AssetManager.createWeatheredWoodMaterial({
-      repeat: [2, 4],
-      tint: '#cfbda8',
-      cacheKey: 'hamlet-wood'
-    });
-    const slate = new THREE.MeshStandardMaterial({
-      color: '#34404a',
-      roughness: 0.65,
-      metalness: 0.12,
-      envMapIntensity: 0.9
-    });
-    const iron = new THREE.MeshStandardMaterial({
-      color: '#3a3c3e',
-      roughness: 0.45,
-      metalness: 0.82
-    });
-    const bronze = new THREE.MeshStandardMaterial({
-      color: '#7c6b42',
-      roughness: 0.42,
-      metalness: 0.78
-    });
-    const lanternGlow = new THREE.MeshStandardMaterial({
-      color: '#ffd58a',
-      emissive: '#ff9d3b',
-      emissiveIntensity: 2.2,
-      roughness: 0.25,
-      toneMapped: false
+const WEATHERED_GRANITE_TINT = new THREE.Color('#8e928f');
+
+function normalizeHamletMaterials(
+  scene: THREE.Group,
+  disposableMaterials: THREE.Material[],
+  assetId: string
+): THREE.Group {
+  const isChapelAsset = assetId.startsWith('chapel_');
+
+  scene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const srcMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const nextMats = srcMats.map((src) => {
+      const mat = src.clone();
+      disposableMaterials.push(mat);
+
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        const name = (mat.name || '').toLowerCase();
+
+        if (name.includes('bulb')) {
+          mat.color.set('#ffd58a');
+          mat.emissive.set('#ff9d3b');
+          mat.emissiveIntensity = 2.2;
+          mat.roughness = 0.25;
+          mat.toneMapped = false;
+        } else if (name.includes('glass')) {
+          mat.transparent = true;
+          mat.opacity = 0.35;
+          mat.depthWrite = false;
+          obj.castShadow = false;
+        } else if (name.includes('windows')) {
+          mat.emissive.set('#d88430');
+          mat.emissiveIntensity = 1.35;
+          mat.metalness = 0.05;
+          mat.roughness = 0.35;
+        } else if (name.includes('bell')) {
+          mat.color.set('#7c6b42');
+          mat.metalness = 0.78;
+          mat.roughness = 0.42;
+          mat.envMapIntensity = 0.85;
+        } else if (name.includes('rooftiles')) {
+          mat.color.set('#38434c');
+          mat.metalness = 0.08;
+          mat.roughness = 0.68;
+          mat.envMapIntensity = 0.75;
+        } else if (
+          isChapelAsset ||
+          name.includes('stone') ||
+          name.includes('wall') ||
+          name.includes('marble') ||
+          name.includes('plaster') ||
+          name.includes('modular_fort') ||
+          name.includes('rock')
+        ) {
+          mat.emissive.set('#000000');
+          mat.emissiveIntensity = 0;
+          mat.metalness = 0.02;
+          mat.roughness = Math.max(mat.roughness ?? 0.88, 0.86);
+          mat.envMapIntensity = 0.58;
+          mat.color.lerp(WEATHERED_GRANITE_TINT, isChapelAsset || name.includes('modular_fort') ? 0.55 : 0.35);
+          const hsl = { h: 0, s: 0, l: 0 };
+          mat.color.getHSL(hsl);
+          if (hsl.s > 0.08) {
+            mat.color.setHSL(hsl.h, 0.06, Math.min(hsl.l, 0.56));
+          }
+        } else if (
+          name.includes('wood') ||
+          name.includes('pier') ||
+          name.includes('barrel')
+        ) {
+          mat.emissive.set('#000000');
+          mat.emissiveIntensity = 0;
+          mat.metalness = 0.03;
+          mat.roughness = Math.max(mat.roughness ?? 0.88, 0.84);
+          mat.envMapIntensity = 0.6;
+        } else {
+          mat.emissive.set('#000000');
+          mat.emissiveIntensity = 0;
+          mat.metalness = Math.min(mat.metalness ?? 0.04, 0.08);
+          mat.roughness = Math.max(mat.roughness ?? 0.85, 0.8);
+          mat.color.lerp(WEATHERED_GRANITE_TINT, 0.25);
+        }
+        mat.needsUpdate = true;
+      }
+
+      return mat;
     });
 
-    return { granite, darkGranite, cliff, wood, slate, iron, bronze, lanternGlow };
-  }, []);
+    obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
+  });
+
+  return scene;
+}
+
+interface LoadedHamletModels {
+  chapelFloor: THREE.Group;
+  chapelWestWallA: THREE.Group;
+  chapelWestWallB: THREE.Group;
+  chapelEastWallA: THREE.Group;
+  chapelEastWallB: THREE.Group;
+  chapelSouthLeft: THREE.Group;
+  chapelSouthRight: THREE.Group;
+  chapelApseLeft: THREE.Group;
+  chapelApseRight: THREE.Group;
+  chapelFallenStone: THREE.Group;
+  chapelArch: THREE.Group;
+  chapelAltar: THREE.Group;
+  quayMasonry: THREE.Group;
+  quayPierSouth: THREE.Group;
+  quayPierNorth: THREE.Group;
+  quayBollardA: THREE.Group;
+  quayBollardB: THREE.Group;
+  quayBollardC: THREE.Group;
+  quayLanternPost: THREE.Group;
+  cottageHouse: THREE.Group;
+  seaStackWest: THREE.Group;
+  seaStackEast: THREE.Group;
+  wreckHull: THREE.Group;
+  bellTower: THREE.Group;
+  bronzeBell: THREE.Group;
+  cairnStones: THREE.Group;
+}
+
+export function Hamlet() {
+  const [models, setModels] = useState<LoadedHamletModels | null>(null);
 
   const elevations = useMemo(() => {
     return {
@@ -117,6 +238,115 @@ export function Hamlet() {
       coveWreckY: getTerrainHeight(54, -15),
       islePeakY: getTerrainHeight(POI_COORDS.isle.x, POI_COORDS.isle.z),
       isleCairnY: getTerrainHeight(-27.5, 130.5)
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const disposableMaterials: THREE.Material[] = [];
+
+    const loadNormalized = async (assetId: string, overrideId?: string): Promise<THREE.Group> => {
+      const scene = await AssetManager.loadGltf(assetId);
+      return normalizeHamletMaterials(scene, disposableMaterials, overrideId ?? assetId);
+    };
+
+    Promise.all([
+      loadNormalized('quay_masonry', 'chapel_floor'), // chapelFloor
+      loadNormalized('chapel_ruin_wall'), // chapelWestWallA
+      loadNormalized('chapel_ruin_wall'), // chapelWestWallB
+      loadNormalized('chapel_ruin_wall'), // chapelEastWallA
+      loadNormalized('chapel_ruin_wall'), // chapelEastWallB
+      loadNormalized('chapel_ruin_wall'), // chapelSouthLeft
+      loadNormalized('chapel_ruin_wall'), // chapelSouthRight
+      loadNormalized('chapel_ruin_wall'), // chapelApseLeft
+      loadNormalized('chapel_ruin_wall'), // chapelApseRight
+      loadNormalized('chapel_ruin_wall'), // chapelFallenStone
+      loadNormalized('chapel_arch'),
+      loadNormalized('chapel_altar'),
+      loadNormalized('quay_masonry'),
+      loadNormalized('quay_pier'),
+      loadNormalized('quay_pier'),
+      loadNormalized('quay_bollard'),
+      loadNormalized('quay_bollard'),
+      loadNormalized('quay_bollard'),
+      loadNormalized('quay_lantern_post'),
+      loadNormalized('cottage_house'),
+      loadNormalized('sea_stack'),
+      loadNormalized('sea_stack'),
+      loadNormalized('wreck_hull'),
+      loadNormalized('bell_tower'),
+      loadNormalized('bronze_bell'),
+      loadNormalized('cairn_stones')
+    ])
+      .then(
+        ([
+          chapelFloor,
+          chapelWestWallA,
+          chapelWestWallB,
+          chapelEastWallA,
+          chapelEastWallB,
+          chapelSouthLeft,
+          chapelSouthRight,
+          chapelApseLeft,
+          chapelApseRight,
+          chapelFallenStone,
+          chapelArch,
+          chapelAltar,
+          quayMasonry,
+          quayPierSouth,
+          quayPierNorth,
+          quayBollardA,
+          quayBollardB,
+          quayBollardC,
+          quayLanternPost,
+          cottageHouse,
+          seaStackWest,
+          seaStackEast,
+          wreckHull,
+          bellTower,
+          bronzeBell,
+          cairnStones
+        ]) => {
+          if (cancelled) return;
+          setModels({
+            chapelFloor,
+            chapelWestWallA,
+            chapelWestWallB,
+            chapelEastWallA,
+            chapelEastWallB,
+            chapelSouthLeft,
+            chapelSouthRight,
+            chapelApseLeft,
+            chapelApseRight,
+            chapelFallenStone,
+            chapelArch,
+            chapelAltar,
+            quayMasonry,
+            quayPierSouth,
+            quayPierNorth,
+            quayBollardA,
+            quayBollardB,
+            quayBollardC,
+            quayLanternPost,
+            cottageHouse,
+            seaStackWest,
+            seaStackEast,
+            wreckHull,
+            bellTower,
+            bronzeBell,
+            cairnStones
+          });
+        }
+      )
+      .catch(() => {
+        // Ignore load cancellation on unmount
+      });
+
+    return () => {
+      cancelled = true;
+      for (const mat of disposableMaterials) {
+        mat.dispose();
+      }
     };
   }, []);
 
@@ -131,275 +361,223 @@ export function Hamlet() {
   return (
     <group name="breton-hamlet-structures">
       {/* 1. CHAPELLE SAINT-TUGEN (-55, -45) */}
-      <RigidBody type="fixed" name="chapel-saint-tugen">
+      <RigidBody type="fixed" colliders={false} name="chapel-saint-tugen">
         <group position={[cx, cy, cz]}>
-          {/* Flagstone floor */}
-          <mesh position={[0, 0.1, 0]} material={materials.darkGranite} receiveShadow>
-            <boxGeometry args={[10.5, 0.3, 13.5]} />
-          </mesh>
-
-          {/* West & East ruined nave walls */}
-          <mesh position={[-4.6, 1.85, 0.4]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[0.85, 3.3, 11.2]} />
-          </mesh>
-          <mesh position={[4.6, 1.45, -0.5]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[0.85, 2.5, 9.6]} />
-          </mesh>
-
-          {/* Broken front entrance pillars (south / +Z side) */}
-          <mesh position={[-2.6, 1.9, 6.1]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[1.1, 3.6, 0.9]} />
-          </mesh>
-          <mesh position={[2.6, 1.9, 6.1]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[1.1, 3.6, 0.9]} />
-          </mesh>
-
-          {/* Back apse wall + Gothic pointed arch frame */}
-          <mesh position={[-2.7, 2.4, -6.1]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[3.4, 4.6, 0.95]} />
-          </mesh>
-          <mesh position={[2.7, 2.4, -6.1]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[3.4, 4.6, 0.95]} />
-          </mesh>
-          {/* Pointed arch lintel stones */}
-          <mesh
-            position={[-0.95, 4.55, -6.1]}
-            rotation={[0, 0, 0.52]}
-            material={materials.granite}
-            castShadow
-          >
-            <boxGeometry args={[2.5, 0.75, 0.95]} />
-          </mesh>
-          <mesh
-            position={[0.95, 4.55, -6.1]}
-            rotation={[0, 0, -0.52]}
-            material={materials.granite}
-            castShadow
-          >
-            <boxGeometry args={[2.5, 0.75, 0.95]} />
-          </mesh>
-
-          {/* Weathered stone altar plinth */}
-          <mesh position={[0, 0.65, -4.3]} material={materials.darkGranite} castShadow receiveShadow>
-            <boxGeometry args={[2.3, 0.95, 1.1]} />
-          </mesh>
-          <mesh position={[0, 1.18, -4.3]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[2.55, 0.16, 1.28]} />
-          </mesh>
-
-          {/* Fallen nave stone blocks */}
-          <mesh
-            position={[2.4, 0.48, 3.1]}
+          {/* Explicit Rapier colliders active from frame 0 */}
+          <CuboidCollider position={[0, 0.1, 0]} args={[5.25, 0.15, 6.75]} />
+          <CuboidCollider position={[-4.6, 1.65, 0.4]} args={[0.45, 1.65, 5.6]} />
+          <CuboidCollider position={[4.6, 1.35, -0.5]} args={[0.45, 1.35, 4.8]} />
+          <CuboidCollider position={[-3.2, 1.7, 6.1]} args={[1.35, 1.7, 0.45]} />
+          <CuboidCollider position={[3.2, 1.7, 6.1]} args={[1.35, 1.7, 0.45]} />
+          <CuboidCollider position={[-3.2, 2.05, -6.1]} args={[1.4, 2.05, 0.5]} />
+          <CuboidCollider position={[3.2, 2.05, -6.1]} args={[1.4, 2.05, 0.5]} />
+          <CuboidCollider position={[0, 0.58, -4.3]} args={[1.15, 0.58, 0.6]} />
+          <CuboidCollider
+            position={[2.4, 0.35, 3.1]}
             rotation={[0.05, 0.4, 0.08]}
-            material={materials.granite}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[1.3, 0.6, 0.85]} />
-          </mesh>
+            args={[0.68, 0.35, 0.48]}
+          />
+
+          {models && (
+            <>
+              {/* Flagstone floor */}
+              <primitive
+                object={models.chapelFloor}
+                position={[0, 0.04, 0]}
+                scale={[1.7, 0.06, 0.74]}
+              />
+
+              {/* West ruined nave walls */}
+              <primitive
+                object={models.chapelWestWallA}
+                position={[-4.6, 0, -2.3]}
+                scale={[1, 1.03, 1]}
+              />
+              <primitive
+                object={models.chapelWestWallB}
+                position={[-4.6, 0, 3.1]}
+                scale={[1, 0.96, 1]}
+              />
+
+              {/* East ruined nave walls */}
+              <primitive
+                object={models.chapelEastWallA}
+                position={[4.6, 0, -2.6]}
+                scale={[1, 0.82, 0.92]}
+              />
+              <primitive
+                object={models.chapelEastWallB}
+                position={[4.6, 0, 2.1]}
+                scale={[1, 0.74, 0.86]}
+              />
+
+              {/* Broken front entrance flank walls (south / +Z side) */}
+              <primitive
+                object={models.chapelSouthLeft}
+                position={[-3.2, 0, 6.1]}
+                rotation={[0, Math.PI / 2, 0]}
+                scale={[1, 1.05, 0.48]}
+              />
+              <primitive
+                object={models.chapelSouthRight}
+                position={[3.2, 0, 6.1]}
+                rotation={[0, Math.PI / 2, 0]}
+                scale={[1, 1.05, 0.48]}
+              />
+
+              {/* Back apse arch & flanking stone walls */}
+              <primitive object={models.chapelArch} position={[0, 0, -6.1]} />
+              <primitive
+                object={models.chapelApseLeft}
+                position={[-3.35, 0, -6.1]}
+                rotation={[0, Math.PI / 2, 0]}
+                scale={[1, 1.15, 0.5]}
+              />
+              <primitive
+                object={models.chapelApseRight}
+                position={[3.35, 0, -6.1]}
+                rotation={[0, Math.PI / 2, 0]}
+                scale={[1, 1.15, 0.5]}
+              />
+
+              {/* Weathered stone altar */}
+              <primitive object={models.chapelAltar} position={[0, 0, -4.3]} />
+
+              {/* Fallen nave stone block */}
+              <primitive
+                object={models.chapelFallenStone}
+                position={[2.4, 0.05, 3.1]}
+                rotation={[0.42, 0.4, 0.12]}
+                scale={[0.5, 0.28, 0.25]}
+              />
+            </>
+          )}
         </group>
       </RigidBody>
 
       {/* 2. QUAI DE PORZH-GWENN (0, 0) & YANNIG'S COTTAGE */}
-      <RigidBody type="fixed" name="porzh-gwenn-quay">
-        {/* Main stone quay masonry body: top at y = 1.05, base at -3.0 */}
-        <mesh position={[0, -0.98, 5.0]} material={materials.granite} castShadow receiveShadow>
-          <boxGeometry args={[QUAY_BOUNDS.maxX - QUAY_BOUNDS.minX, 4.06, QUAY_BOUNDS.maxZ - QUAY_BOUNDS.minZ]} />
-        </mesh>
+      <RigidBody type="fixed" colliders={false} name="porzh-gwenn-quay">
+        {/* Explicit Rapier colliders matching QUAY_BOUNDS (top flush at deckY = 1.1) */}
+        <CuboidCollider
+          position={[0, -0.95, 5.0]}
+          args={[
+            (QUAY_BOUNDS.maxX - QUAY_BOUNDS.minX) * 0.5,
+            2.05,
+            (QUAY_BOUNDS.maxZ - QUAY_BOUNDS.minZ) * 0.5
+          ]}
+        />
+        <CuboidCollider position={[-2.45, QUAY_BOUNDS.deckY + 0.41, 11.8]} args={[0.34, 0.41, 0.34]} />
+        <CuboidCollider position={[2.45, QUAY_BOUNDS.deckY + 0.41, 11.8]} args={[0.34, 0.41, 0.34]} />
+        <CuboidCollider position={[2.45, QUAY_BOUNDS.deckY + 0.41, 5.5]} args={[0.34, 0.41, 0.34]} />
+        <CuboidCollider position={[-2.45, QUAY_BOUNDS.deckY + 1.8, 1.5]} args={[0.2, 1.8, 0.2]} />
 
-        {/* Timber decking plank surface: top flush at QUAY_BOUNDS.deckY (1.1m) */}
-        <mesh position={[0, 1.06, 7.25]} material={materials.wood} receiveShadow castShadow>
-          <boxGeometry
-            args={[
-              QUAY_BOUNDS.plankMaxX - QUAY_BOUNDS.plankMinX,
-              0.08,
-              QUAY_BOUNDS.plankMaxZ - QUAY_BOUNDS.plankMinZ
-            ]}
-          />
-        </mesh>
+        {models && (
+          <>
+            {/* Main stone quay masonry body centered at (0, -0.98, 5.0) */}
+            <primitive object={models.quayMasonry} position={[0, -0.98, 5.0]} />
 
-        {/* Timber quay pilings along both edges */}
-        {[-2.85, 2.85].map((px) =>
-          [2.5, 6.5, 10.5, 13.6].map((pz) => (
-            <mesh
-              key={`piling-${px}-${pz}`}
-              position={[px, -0.35, pz]}
-              material={materials.wood}
-              castShadow
-              receiveShadow
-            >
-              <cylinderGeometry args={[0.17, 0.19, 3.1, 8]} />
-            </mesh>
-          ))
+            {/* Two wooden pier bays flush at y = QUAY_BOUNDS.deckY (1.1) */}
+            <primitive object={models.quayPierSouth} position={[0, QUAY_BOUNDS.deckY, 4.0]} />
+            <primitive object={models.quayPierNorth} position={[0, QUAY_BOUNDS.deckY, 10.5]} />
+
+            {/* Harbor mooring bollards / casks */}
+            <primitive object={models.quayBollardA} position={[-2.45, QUAY_BOUNDS.deckY, 11.8]} />
+            <primitive object={models.quayBollardB} position={[2.45, QUAY_BOUNDS.deckY, 11.8]} />
+            <primitive object={models.quayBollardC} position={[2.45, QUAY_BOUNDS.deckY, 5.5]} />
+
+            {/* Harbor lantern post with integrated bulb/glass */}
+            <primitive object={models.quayLanternPost} position={[-2.45, QUAY_BOUNDS.deckY, 1.5]} />
+          </>
         )}
 
-        {/* Granite mooring bollards */}
-        {[
-          [-2.45, 1.1, 11.8],
-          [2.45, 1.1, 11.8],
-          [2.45, 1.1, 5.5]
-        ].map(([bx, by, bz], idx) => (
-          <mesh
-            key={`bollard-${idx}`}
-            position={[bx, by + 0.34, bz]}
-            material={materials.darkGranite}
-            castShadow
-            receiveShadow
-          >
-            <cylinderGeometry args={[0.19, 0.24, 0.68, 10]} />
-          </mesh>
-        ))}
-
-        {/* Harbor lantern post on the quay */}
-        <group position={[-2.45, 1.1, 1.5]}>
-          <mesh position={[0, 1.5, 0]} material={materials.wood} castShadow>
-            <cylinderGeometry args={[0.08, 0.11, 3.0, 8]} />
-          </mesh>
-          <mesh position={[0.32, 2.85, 0]} material={materials.wood} castShadow>
-            <boxGeometry args={[0.75, 0.09, 0.09]} />
-          </mesh>
-          <mesh position={[0.62, 2.58, 0]} material={materials.iron}>
-            <cylinderGeometry args={[0.15, 0.12, 0.32, 6]} />
-          </mesh>
-          <mesh position={[0.62, 2.58, 0]} material={materials.lanternGlow}>
-            <sphereGeometry args={[0.09, 8, 8]} />
-          </mesh>
-          <pointLight
-            position={[0.62, 2.55, 0]}
-            color="#ffaa4c"
-            intensity={2.4}
-            distance={14}
-            decay={2}
-          />
-        </group>
+        <pointLight
+          position={[-2.45, QUAY_BOUNDS.deckY + 3.04, 1.5]}
+          color="#ffaa4c"
+          intensity={2.4}
+          distance={14}
+          decay={2}
+        />
       </RigidBody>
 
-      {/* Yannig's boatwright cottage & shed at (6.5, -12.5) */}
-      <RigidBody type="fixed" name="yannig-cottage">
+      {/* Yannig's boatwright cottage at (6.5, -12.5) */}
+      <RigidBody type="fixed" colliders={false} name="yannig-cottage">
         <group position={[6.5, elevations.cottageY, -12.5]} rotation={[0, -0.35, 0]}>
-          {/* Stone walls */}
-          <mesh position={[0, 1.55, 0]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[6.2, 3.3, 4.6]} />
-          </mesh>
-          {/* Slate pitched roof (2 angled slabs) */}
-          <mesh
-            position={[0, 3.72, 1.15]}
-            rotation={[0.58, 0, 0]}
-            material={materials.slate}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[6.6, 0.18, 3.1]} />
-          </mesh>
-          <mesh
-            position={[0, 3.72, -1.15]}
-            rotation={[-0.58, 0, 0]}
-            material={materials.slate}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[6.6, 0.18, 3.1]} />
-          </mesh>
-          {/* Stone chimney */}
-          <mesh position={[2.45, 3.9, 0]} material={materials.darkGranite} castShadow>
-            <boxGeometry args={[0.85, 2.2, 0.85]} />
-          </mesh>
-          {/* Heavy oak doorway facing quay */}
-          <mesh position={[-0.8, 1.1, 2.33]} material={materials.wood} castShadow>
-            <boxGeometry args={[1.1, 2.1, 0.12]} />
-          </mesh>
-          {/* Warm shuttered window */}
-          <mesh position={[1.45, 1.55, 2.33]} material={materials.lanternGlow}>
-            <boxGeometry args={[0.75, 0.75, 0.08]} />
-          </mesh>
-          {/* Open boatwright lean-to porch on west side */}
-          <mesh position={[-4.2, 2.3, 0]} rotation={[0, 0, 0.28]} material={materials.wood} castShadow>
-            <boxGeometry args={[2.6, 0.12, 3.8]} />
-          </mesh>
-          <mesh position={[-5.1, 1.0, 1.65]} material={materials.wood} castShadow>
-            <cylinderGeometry args={[0.1, 0.1, 2.2, 7]} />
-          </mesh>
-          <mesh position={[-5.1, 1.0, -1.65]} material={materials.wood} castShadow>
-            <cylinderGeometry args={[0.1, 0.1, 2.2, 7]} />
-          </mesh>
+          <CuboidCollider position={[0, 2.0, 0]} args={[3.15, 2.0, 2.4]} />
+          {models && <primitive object={models.cottageHouse} />}
         </group>
       </RigidBody>
 
       {/* Rising woodsmoke plume from Yannig's cottage chimney */}
-      <ChimneySmoke origin={[8.75, elevations.cottageY + 5.1, -11.7]} />
+      <ChimneySmoke origin={[6.33, elevations.cottageY + 5.25, -14.03]} />
 
-      {/* 3. CRIQUE DES CONTREBANDIERS (58, -18) — Sea stacks & wreck marker */}
-      <RigidBody type="fixed" name="smugglers-cove-landmarks">
-        {/* West sea stack framing cove entrance */}
-        <mesh
-          position={[46, elevations.coveStackWestY + 2.4, -5]}
+      {/* 3. CRIQUE DES CONTREBANDIERS (58, -18) — Sea stacks & wreck hull */}
+      <RigidBody type="fixed" colliders={false} name="smugglers-cove-landmarks">
+        <CuboidCollider
+          position={[46, elevations.coveStackWestY + 1.4, -5]}
           rotation={[0.08, 0.5, -0.06]}
-          material={materials.cliff}
-          castShadow
-          receiveShadow
-        >
-          <cylinderGeometry args={[1.4, 2.9, 6.2, 7]} />
-        </mesh>
-        {/* East sea stack */}
-        <mesh
-          position={[69, elevations.coveStackEastY + 2.9, -8]}
+          args={[2.1, 3.1, 1.9]}
+        />
+        <CuboidCollider
+          position={[69, elevations.coveStackEastY + 1.8, -8]}
           rotation={[-0.06, 1.2, 0.08]}
-          material={materials.cliff}
-          castShadow
-          receiveShadow
-        >
-          <cylinderGeometry args={[1.7, 3.4, 7.0, 7]} />
-        </mesh>
-        {/* Weathered wreck beam / ribs on cove shingle */}
-        <group position={[54, elevations.coveWreckY + 0.15, -15]} rotation={[0.12, 0.72, -0.18]}>
-          <mesh material={materials.wood} castShadow receiveShadow>
-            <boxGeometry args={[4.4, 0.28, 0.34]} />
-          </mesh>
-          <mesh position={[-1.1, 0.48, 0]} rotation={[0, 0, 0.35]} material={materials.wood} castShadow>
-            <boxGeometry args={[0.2, 1.2, 0.18]} />
-          </mesh>
-          <mesh position={[0.4, 0.52, 0.1]} rotation={[0.2, 0, -0.22]} material={materials.wood} castShadow>
-            <boxGeometry args={[0.2, 1.35, 0.18]} />
-          </mesh>
-        </group>
+          args={[2.4, 3.5, 2.1]}
+        />
+        <CuboidCollider
+          position={[54, elevations.coveWreckY + 0.45, -15]}
+          rotation={[0.12, 0.72, -0.18]}
+          args={[0.9, 0.48, 2.2]}
+        />
+
+        {models && (
+          <>
+            <primitive
+              object={models.seaStackWest}
+              position={[46, elevations.coveStackWestY - 1.5, -5]}
+              rotation={[0.08, 0.5, -0.06]}
+              scale={1.05}
+            />
+            <primitive
+              object={models.seaStackEast}
+              position={[69, elevations.coveStackEastY - 1.5, -8]}
+              rotation={[-0.06, 1.2, 0.08]}
+              scale={1.15}
+            />
+            <primitive
+              object={models.wreckHull}
+              position={[54, elevations.coveWreckY - 0.05, -15]}
+              rotation={[0.12, 0.72, -0.18]}
+            />
+          </>
+        )}
       </RigidBody>
 
-      {/* 4. ÎLOT DE LA CLOCHE (-35, 135) — Ruined bell-tower arch & landing cairn */}
-      <RigidBody type="fixed" name="isle-of-the-bell-ruins">
+      {/* 4. ÎLOT DE LA CLOCHE (-35, 135) — Bell tower, bronze bell & landing cairn */}
+      <RigidBody type="fixed" colliders={false} name="isle-of-the-bell-ruins">
         <group position={[ix, iy, iz]} rotation={[0, 0.4, 0]}>
-          {/* Bell-tower arch plinth */}
-          <mesh position={[0, 0.2, 0]} material={materials.darkGranite} receiveShadow>
-            <boxGeometry args={[4.2, 0.5, 3.2]} />
-          </mesh>
-          {/* Twin bell-gable piers */}
-          <mesh position={[-1.3, 2.0, 0]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[0.85, 3.6, 0.9]} />
-          </mesh>
-          <mesh position={[1.3, 2.0, 0]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[0.85, 3.6, 0.9]} />
-          </mesh>
-          {/* Crown stone lintel */}
-          <mesh position={[0, 3.9, 0]} material={materials.granite} castShadow receiveShadow>
-            <boxGeometry args={[3.7, 0.65, 1.0]} />
-          </mesh>
-          {/* Bronze bell silhouette suspended beneath lintel */}
-          <mesh position={[0, 3.1, 0]} material={materials.bronze} castShadow>
-            <cylinderGeometry args={[0.24, 0.44, 0.58, 12]} />
-          </mesh>
+          <CuboidCollider position={[0, 2.3, 0]} args={[1.15, 2.4, 1.25]} />
+          {models && (
+            <>
+              <primitive object={models.bellTower} position={[0, -0.08, 0]} scale={1.15} />
+              <primitive
+                object={models.bronzeBell}
+                position={[1.55, -0.02, 0.35]}
+                rotation={[0.08, 0.3, -0.12]}
+              />
+            </>
+          )}
         </group>
 
         {/* Coastal navigation cairn near landing beach (-27.5, 130.5) */}
-        <group position={[-27.5, elevations.isleCairnY, 130.5]}>
-          <mesh position={[0, 0.35, 0]} material={materials.darkGranite} castShadow receiveShadow>
-            <cylinderGeometry args={[0.68, 0.85, 0.7, 7]} />
-          </mesh>
-          <mesh position={[0, 0.95, 0]} material={materials.granite} castShadow receiveShadow>
-            <cylinderGeometry args={[0.42, 0.6, 0.55, 7]} />
-          </mesh>
-          <mesh position={[0, 1.45, 0]} material={materials.darkGranite} castShadow receiveShadow>
-            <coneGeometry args={[0.35, 0.55, 6]} />
-          </mesh>
-        </group>
+        <CuboidCollider
+          position={[-27.5, elevations.isleCairnY + 0.8, 130.5]}
+          args={[1.2, 0.85, 1.2]}
+        />
+        {models && (
+          <primitive
+            object={models.cairnStones}
+            position={[-27.5, elevations.isleCairnY - 0.04, 130.5]}
+          />
+        )}
       </RigidBody>
     </group>
   );

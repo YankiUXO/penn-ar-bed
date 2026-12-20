@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { RigidBody } from '@react-three/rapier';
+import { HeightfieldCollider, RigidBody } from '@react-three/rapier';
 import { getSurfaceMaterial, getTerrainHeight } from '@penn-ar-bed/shared';
 import { AssetManager } from '../assets/AssetManager';
 
@@ -10,17 +10,17 @@ const TERRAIN_CENTER_Z = 40; // covers x: -130..130, z: -110..190
 const SEGMENTS_X = 210;
 const SEGMENTS_Z = 230;
 
-// Brighter, natural sRGB tint factors so they multiply cleanly with real Poly Haven PBR albedo
-const COLOR_GRASS = new THREE.Color('#8e9c74');
-const COLOR_GRASS_DRY = new THREE.Color('#a49b6d');
-const COLOR_HEATHER = new THREE.Color('#8a7182');
-const COLOR_STONE = new THREE.Color('#9ea4a6');
-const COLOR_CLIFF_DARK = new THREE.Color('#6f7578');
-const COLOR_SAND_DRY = new THREE.Color('#d9c7a6');
-const COLOR_SAND_WET = new THREE.Color('#9a896e');
-const COLOR_MUD = new THREE.Color('#7a6855');
-const COLOR_WOOD = new THREE.Color('#8b745d');
-const COLOR_SEABED = new THREE.Color('#3b4e4a');
+// Desaturated, humid coastal Breton peat & granite tint factors for overcast PBR albedo
+const COLOR_GRASS = new THREE.Color('#7e8a64');
+const COLOR_GRASS_DRY = new THREE.Color('#8e855c');
+const COLOR_HEATHER = new THREE.Color('#6e5c68');
+const COLOR_STONE = new THREE.Color('#7d8284');
+const COLOR_CLIFF_DARK = new THREE.Color('#525759');
+const COLOR_SAND_DRY = new THREE.Color('#a8997e');
+const COLOR_SAND_WET = new THREE.Color('#7a6e59');
+const COLOR_MUD = new THREE.Color('#5e5042');
+const COLOR_WOOD = new THREE.Color('#6e5c4a');
+const COLOR_SEABED = new THREE.Color('#2f403c');
 
 export function Terrain() {
   const { geometry, material } = useMemo(() => {
@@ -88,16 +88,43 @@ export function Terrain() {
     geom.computeVertexNormals();
 
     const mat = AssetManager.createMoorGrassMaterial({
-      repeat: [36, 42],
+      repeat: [48, 56],
       vertexColors: true,
-      cacheKey: 'terrain-pbr-v2'
+      cacheKey: 'terrain-pbr-v3'
     });
+    mat.roughness = 0.96;
+    mat.metalness = 0.0;
+    mat.envMapIntensity = 0.52;
+    mat.needsUpdate = true;
 
     return { geometry: geom, material: mat };
   }, []);
 
+  const heightfieldHeights = useMemo(() => {
+    const heights = new Array<number>((SEGMENTS_X + 1) * (SEGMENTS_Z + 1));
+    for (let ix = 0; ix <= SEGMENTS_X; ix++) {
+      const x = -TERRAIN_WIDTH / 2 + (ix / SEGMENTS_X) * TERRAIN_WIDTH;
+      for (let iz = 0; iz <= SEGMENTS_Z; iz++) {
+        const z = TERRAIN_CENTER_Z - TERRAIN_DEPTH / 2 + (iz / SEGMENTS_Z) * TERRAIN_DEPTH;
+        heights[ix * (SEGMENTS_Z + 1) + iz] = getTerrainHeight(x, z);
+      }
+    }
+    return heights;
+  }, []);
+
   return (
-    <RigidBody type="fixed" colliders="trimesh" name="terrain-body">
+    <RigidBody type="fixed" colliders={false} name="terrain-body">
+      <HeightfieldCollider
+        args={[
+          SEGMENTS_Z,
+          SEGMENTS_X,
+          heightfieldHeights,
+          { x: TERRAIN_WIDTH, y: 1, z: TERRAIN_DEPTH }
+        ]}
+        position={[0, 0, TERRAIN_CENTER_Z]}
+        friction={0.5}
+        restitution={0}
+      />
       <mesh geometry={geometry} material={material} receiveShadow castShadow />
     </RigidBody>
   );

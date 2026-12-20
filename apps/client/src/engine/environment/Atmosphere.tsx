@@ -19,19 +19,20 @@ const WEATHER_FOG_DENSITY: Record<WeatherType, number> = {
   squall: 0.0165
 };
 
-const COLOR_ZENITH_CLEAR = new THREE.Color('#355a7d');
-const COLOR_ZENITH_MIST = new THREE.Color('#4f6470');
+const COLOR_ZENITH_CLEAR = new THREE.Color('#3b5b78');
+const COLOR_ZENITH_MIST = new THREE.Color('#4c5b63');
 const COLOR_ZENITH_SQUALL = new THREE.Color('#27333c');
 const COLOR_HORIZON_CLEAR = new THREE.Color('#9cb4c2');
-const COLOR_HORIZON_MIST = new THREE.Color('#8c9da4');
+const COLOR_HORIZON_MIST = new THREE.Color('#829199');
 const COLOR_HORIZON_SQUALL = new THREE.Color('#4a5861');
-const COLOR_DUSK_HORIZON = new THREE.Color('#c97d5b');
+const COLOR_DUSK_HORIZON = new THREE.Color('#b0775e');
 const COLOR_DUSK_ZENITH = new THREE.Color('#2c334a');
 const COLOR_NIGHT_ZENITH = new THREE.Color('#070d15');
 const COLOR_NIGHT_HORIZON = new THREE.Color('#13202c');
 
-const COLOR_SUN_MIDDAY = new THREE.Color('#fff2d9');
-const COLOR_SUN_LOW = new THREE.Color('#f7a25c');
+const COLOR_SUN_MIDDAY = new THREE.Color('#f2eee6');
+const COLOR_SUN_OVERCAST = new THREE.Color('#e2e8ea');
+const COLOR_SUN_LOW = new THREE.Color('#e3a274');
 const COLOR_MOON = new THREE.Color('#8ab0db');
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -217,12 +218,12 @@ export function Atmosphere() {
   const rainMeshRef = useRef<THREE.InstancedMesh>(null);
   const mistMeshRef = useRef<THREE.InstancedMesh>(null);
 
-  const zenithColorRef = useRef(new THREE.Color('#4f6470'));
-  const horizonColorRef = useRef(new THREE.Color('#8c9da4'));
+  const zenithColorRef = useRef(new THREE.Color('#4c5b63'));
+  const horizonColorRef = useRef(new THREE.Color('#829199'));
   const sunDirRef = useRef(new THREE.Vector3(0.4, 0.5, 0.7).normalize());
-  const sunColorRef = useRef(new THREE.Color('#fff2d9'));
+  const sunColorRef = useRef(new THREE.Color('#e2e8ea'));
   const windOffsetRef = useRef(new THREE.Vector2(0, 0));
-  const envIntensityRef = useRef(0.65);
+  const envIntensityRef = useRef(0.58);
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const hdrUrl = useMemo(() => getAssetUrl('assets/env/breton_overcast_1k.hdr'), []);
@@ -236,10 +237,10 @@ export function Atmosphere() {
         depthWrite: false,
         fog: false,
         uniforms: {
-          uZenithColor: { value: new THREE.Color('#4f6470') },
-          uHorizonColor: { value: new THREE.Color('#8c9da4') },
+          uZenithColor: { value: new THREE.Color('#4c5b63') },
+          uHorizonColor: { value: new THREE.Color('#829199') },
           uSunDir: { value: new THREE.Vector3(0.4, 0.5, 0.7).normalize() },
-          uSunColor: { value: new THREE.Color('#fff2d9') },
+          uSunColor: { value: new THREE.Color('#e2e8ea') },
           uTime: { value: 0 },
           uWindOffset: { value: new THREE.Vector2(0, 0) },
           uCloudCoverage: { value: 0.62 },
@@ -365,9 +366,15 @@ export function Atmosphere() {
       sunDirRef.current
         .set(-Math.cos(sunAzimuth) * 0.85, Math.max(0.08, Math.sin(sunAzimuth) * 0.8), 0.55)
         .normalize();
-      sunColorRef.current
-        .copy(COLOR_SUN_LOW)
-        .lerp(COLOR_SUN_MIDDAY, Math.min(1, dayFactor * 1.4));
+      if (weather !== 'clear') {
+        sunColorRef.current
+          .copy(COLOR_SUN_OVERCAST)
+          .lerp(COLOR_SUN_LOW, duskFactor * 0.35);
+      } else {
+        sunColorRef.current
+          .copy(COLOR_SUN_LOW)
+          .lerp(COLOR_SUN_MIDDAY, Math.min(1, dayFactor * 1.4));
+      }
     } else {
       sunDirRef.current.set(0.35, 0.55, 0.72).normalize();
       sunColorRef.current.copy(COLOR_MOON);
@@ -404,15 +411,16 @@ export function Atmosphere() {
       fogRef.current.color.copy(horizonColorRef.current);
     }
 
-    // Scale IBL intensity gently with time of day & weather
-    const weatherEnvScale = weather === 'squall' ? 0.45 : weather === 'drizzle' ? 0.65 : 0.85;
-    envIntensityRef.current = (isDay ? 0.35 + 0.55 * dayFactor : 0.16) * weatherEnvScale;
+    // Scale IBL intensity gently with time of day & weather (0.50 - 0.68 in daylight)
+    const weatherEnvTarget =
+      weather === 'squall' ? 0.50 : weather === 'drizzle' ? 0.56 : weather === 'mist' ? 0.62 : 0.68;
+    envIntensityRef.current = isDay ? THREE.MathUtils.lerp(0.50, weatherEnvTarget, dayFactor) : 0.16;
     if ('environmentIntensity' in scene) {
       (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity =
         envIntensityRef.current;
     }
 
-    // Directional Sun / Moon light
+    // Directional Sun / Moon light (0.85 - 1.25 weather-attenuated in daylight)
     if (dirLightRef.current) {
       const dist = 90;
       dirLightRef.current.position.set(
@@ -424,8 +432,9 @@ export function Atmosphere() {
       dirLightRef.current.target.updateMatrixWorld();
 
       if (isDay) {
-        const weatherAtten = weather === 'squall' ? 0.45 : weather === 'drizzle' ? 0.68 : 1.0;
-        dirLightRef.current.intensity = (0.65 + 1.65 * dayFactor) * weatherAtten;
+        const weatherDirTarget =
+          weather === 'squall' ? 0.85 : weather === 'drizzle' ? 0.98 : weather === 'mist' ? 1.10 : 1.25;
+        dirLightRef.current.intensity = THREE.MathUtils.lerp(0.85, weatherDirTarget, dayFactor);
         dirLightRef.current.color.copy(sunColorRef.current);
       } else {
         dirLightRef.current.intensity = 0.42;
@@ -434,9 +443,13 @@ export function Atmosphere() {
     }
 
     if (hemiLightRef.current) {
-      hemiLightRef.current.intensity = isDay ? 0.42 + 0.34 * dayFactor : 0.22;
+      const weatherHemiScale =
+        weather === 'squall' ? 0.86 : weather === 'drizzle' ? 0.93 : 1.0;
+      hemiLightRef.current.intensity = isDay
+        ? THREE.MathUtils.lerp(0.48, 0.62 * weatherHemiScale, dayFactor)
+        : 0.22;
       hemiLightRef.current.color.copy(isDay ? horizonColorRef.current : COLOR_MOON);
-      hemiLightRef.current.groundColor.set(isDay ? '#2e382d' : '#0d151b');
+      hemiLightRef.current.groundColor.set(isDay ? '#2b3227' : '#0d151b');
     }
 
     // Update drifting volumetric mist billboards
@@ -503,7 +516,7 @@ export function Atmosphere() {
 
   return (
     <>
-      <fogExp2 ref={fogRef} attach="fog" args={['#8c9da4', 0.0095]} />
+      <fogExp2 ref={fogRef} attach="fog" args={['#829199', 0.0095]} />
 
       {/* Atmospheric Breton Sky Dome */}
       <mesh
@@ -519,26 +532,26 @@ export function Atmosphere() {
       {/* Real Coastal HDRI Image-Based Lighting (IBL) */}
       <EnvErrorBoundary>
         <Suspense fallback={null}>
-          <Environment files={hdrUrl} environmentIntensity={0.65} />
+          <Environment files={hdrUrl} environmentIntensity={0.58} />
         </Suspense>
       </EnvErrorBoundary>
 
-      <hemisphereLight ref={hemiLightRef} args={['#8c9da4', '#2e382d', 0.6]} />
+      <hemisphereLight ref={hemiLightRef} args={['#829199', '#2b3227', 0.56]} />
       <directionalLight
         ref={dirLightRef}
         position={[40, 55, 35]}
-        intensity={1.55}
+        intensity={1.08}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-bias={-0.0004}
         shadow-normalBias={0.03}
         shadow-camera-near={1}
-        shadow-camera-far={240}
-        shadow-camera-left={-95}
-        shadow-camera-right={95}
-        shadow-camera-top={95}
-        shadow-camera-bottom={-95}
+        shadow-camera-far={200}
+        shadow-camera-left={-80}
+        shadow-camera-right={80}
+        shadow-camera-top={80}
+        shadow-camera-bottom={-80}
       />
 
       {/* Volumetric ground mist banks */}
